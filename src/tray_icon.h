@@ -8,12 +8,14 @@ constexpr UINT WM_APP_TRAY_ICON = WM_APP + 102;
 
 enum TrayMenuCmd : UINT {
     IDM_SHOW_POPUP   = 1001,
-    IDM_THEME_SYSTEM = 1002,
-    IDM_THEME_LIGHT  = 1003,
-    IDM_THEME_DARK   = 1004,
-    IDM_STARTUP      = 1005,
-    IDM_REFRESH      = 1006,
-    IDM_EXIT         = 1007
+    IDM_SHOW_WEATHER = 1002,
+    IDM_THEME_SYSTEM = 1003,
+    IDM_THEME_LIGHT  = 1004,
+    IDM_THEME_DARK   = 1005,
+    IDM_STARTUP      = 1006,
+    IDM_REFRESH      = 1007,
+    IDM_EXIT         = 1008,
+    IDM_CITY_BASE    = 2000 // 2000 .. 2050 for weather cities
 };
 
 class TrayIcon {
@@ -24,7 +26,8 @@ public:
     bool create(HWND ownerHwnd, int jalaliDay, bool darkTaskbar, const std::wstring& tooltip);
     void update(int jalaliDay, bool darkTaskbar, const std::wstring& tooltip);
     void remove();
-    void showContextMenu(ThemeMode themeMode, bool startupEnabled);
+    void showContextMenu(ThemeMode themeMode, bool startupEnabled, int activeCityIndex);
+    int showCityMenuAt(POINT screenPt, int activeCityIndex);
 
 private:
     HICON createDayIcon(int jalaliDay, bool darkTaskbar);

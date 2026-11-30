@@ -19,6 +19,10 @@ bool resolveIsDarkTheme(ThemeMode mode);
 bool isStartupEnabled();
 bool setStartupEnabled(bool enable);
 
+// Weather city selection (index into Weather::getCities())
+int loadCityIndex();
+void saveCityIndex(int index);
+
 // App data directory (%LOCALAPPDATA%\TorobTime)
 std::wstring getAppDataDir();
 
