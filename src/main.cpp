@@ -66,6 +66,8 @@ public:
             [this](PopupTab tab) {
                 if (tab == PopupTab::Weather) {
                     m_weather.requestSync(false);
+                } else if (tab == PopupTab::Holidays) {
+                    m_timeIr.requestAnnualSync(false);
                 }
             },
             [this](int dayDelta) { onCalendarDayNavigate(dayDelta); }
@@ -75,10 +77,11 @@ public:
         m_weather.initialize(m_hwnd, m_cityIndex);
 
         DayViewData data = m_timeIr.getTodayData();
+        AnnualHolidaysData annual = m_timeIr.getAnnualHolidays();
         WeatherViewData wdata = m_weather.getWeatherData();
         m_lastDay = data.info.jalali;
         bool isDark = Settings::resolveIsDarkTheme(m_themeMode);
-        m_popup.setState(data, wdata, isDark, m_startupEnabled, m_showHijri);
+        m_popup.setState(data, annual, wdata, isDark, m_startupEnabled, m_showHijri);
         m_tray.create(m_hwnd, data.info.jalali.day, isDark, buildTooltip(data));
 
         SetTimer(m_hwnd, kTimerPoll, 50, nullptr);
@@ -121,10 +124,11 @@ private:
     void refreshUiState() {
         DayViewData viewData = m_timeIr.getDateData(m_calendarDayOffset);
         DayViewData todayData = (m_calendarDayOffset == 0) ? viewData : m_timeIr.getTodayData();
+        AnnualHolidaysData annual = m_timeIr.getAnnualHolidays();
         WeatherViewData wdata = m_weather.getWeatherData();
         bool isDark = Settings::resolveIsDarkTheme(m_themeMode);
         m_startupEnabled = Settings::isStartupEnabled();
-        m_popup.setState(viewData, wdata, isDark, m_startupEnabled, m_showHijri);
+        m_popup.setState(viewData, annual, wdata, isDark, m_startupEnabled, m_showHijri);
         m_tray.update(todayData.info.jalali.day, isDark, buildTooltip(todayData));
     }
 
@@ -183,6 +187,7 @@ private:
 
     void onRefreshClicked() {
         m_timeIr.requestSync(true);
+        m_timeIr.requestAnnualSync(true);
         m_weather.requestSync(true);
         refreshUiState();
     }
@@ -244,10 +249,11 @@ private:
                     if (now - m_hoverStartTick >= kHoverShowDelayMs) {
                         m_calendarDayOffset = 0;
                         DayViewData data = m_timeIr.getDateData(0);
+                        AnnualHolidaysData annual = m_timeIr.getAnnualHolidays();
                         WeatherViewData wdata = m_weather.getWeatherData();
                         bool isDark = Settings::resolveIsDarkTheme(m_themeMode);
                         m_startupEnabled = Settings::isStartupEnabled();
-                        m_popup.setState(data, wdata, isDark, m_startupEnabled, m_showHijri);
+                        m_popup.setState(data, annual, wdata, isDark, m_startupEnabled, m_showHijri);
                         m_popup.showAnchoredTo(m_pendingClockRect, m_pendingTaskbarHwnd);
                     }
                 }
@@ -276,6 +282,7 @@ private:
             m_lastDay = nowInfo.jalali;
             m_calendarDayOffset = 0;
             m_timeIr.requestSync(true);
+            m_timeIr.requestAnnualSync(false);
             m_weather.requestSync(true);
             refreshUiState();
         }
@@ -296,12 +303,15 @@ private:
             m_popup.setActiveTab(tab);
             if (tab == PopupTab::Weather) {
                 m_weather.requestSync(false);
+            } else if (tab == PopupTab::Holidays) {
+                m_timeIr.requestAnnualSync(false);
             }
             DayViewData data = m_timeIr.getDateData(m_calendarDayOffset);
+            AnnualHolidaysData annual = m_timeIr.getAnnualHolidays();
             WeatherViewData wdata = m_weather.getWeatherData();
             bool isDark = Settings::resolveIsDarkTheme(m_themeMode);
             m_startupEnabled = Settings::isStartupEnabled();
-            m_popup.setState(data, wdata, isDark, m_startupEnabled, m_showHijri);
+            m_popup.setState(data, annual, wdata, isDark, m_startupEnabled, m_showHijri);
             m_popup.showAnchoredTo(rc, tb);
             m_pinnedByClick = true;
             m_pinTick = GetTickCount64();
@@ -377,9 +387,10 @@ private:
                     return 0;
                 }
                 switch (cmd) {
-                    case IDM_SHOW_POPUP:   openPopupFromTray(PopupTab::Calendar, false); break;
-                    case IDM_SHOW_WEATHER: openPopupFromTray(PopupTab::Weather, false); break;
-                    case IDM_THEME_SYSTEM: setThemeMode(ThemeMode::System); break;
+                    case IDM_SHOW_POPUP:    openPopupFromTray(PopupTab::Calendar, false); break;
+                    case IDM_SHOW_HOLIDAYS: openPopupFromTray(PopupTab::Holidays, false); break;
+                    case IDM_SHOW_WEATHER:  openPopupFromTray(PopupTab::Weather, false); break;
+                    case IDM_THEME_SYSTEM:  setThemeMode(ThemeMode::System); break;
                     case IDM_THEME_LIGHT:  setThemeMode(ThemeMode::Light); break;
                     case IDM_THEME_DARK:   setThemeMode(ThemeMode::Dark); break;
                     case IDM_SHOW_HIJRI:   onToggleHijriClicked(); break;
@@ -427,13 +438,13 @@ private:
 };
 
 // Optional CLI preview generator:
-// TorobTime.exe --preview <today_light.png> <tomorrow_light.png> <yesterday_dark.png> <wea_light.png> [time_ir.html] [weather.json]
+// TorobTime.exe --preview <cal_light.png> <hol_khordad_light.png> <hol_farv_dark.png> <hol_azar_light.png> [time_ir.html] [event_year.html] [weather.json]
 int runPreviewMode(int argc, LPWSTR* argv) {
     if (argc < 6) return 1;
-    std::wstring todayLight = argv[2];
-    std::wstring tomLight   = argv[3];
-    std::wstring yestDark   = argv[4];
-    std::wstring weaLight   = argv[5];
+    std::wstring p1 = argv[2];
+    std::wstring p2 = argv[3];
+    std::wstring p3 = argv[4];
+    std::wstring p4 = argv[5];
 
     MonthSnapshot snap;
     bool hasSnap = false;
@@ -446,36 +457,21 @@ int runPreviewMode(int argc, LPWSTR* argv) {
         }
     }
 
-    auto makeDayView = [&](int offset) -> DayViewData {
-        DayViewData d;
-        d.dayOffset = offset;
-        d.info = Calendar::getLocalDateWithOffset(offset, hasSnap ? snap.hijriOffset : 0);
-        d.syncState = SyncState::Synced;
-        if (hasSnap && snap.jalaliYear == d.info.jalali.year && snap.jalaliMonth == d.info.jalali.month) {
-            d.hasSyncedDataForToday = true;
-            for (const auto& dm : snap.days) {
-                if (dm.jalaliDay == d.info.jalali.day) {
-                    if (dm.hasHijri) d.info.hijri = dm.hijri;
-                    d.info.isHoliday = dm.isHoliday;
-                    break;
-                }
-            }
-            for (const auto& ev : snap.events) {
-                if (ev.jalaliYear == d.info.jalali.year &&
-                    ev.jalaliMonth == d.info.jalali.month &&
-                    ev.jalaliDay == d.info.jalali.day) {
-                    d.events.push_back(ev);
-                }
-            }
+    AnnualHolidaysData annual;
+    if (argc >= 8) {
+        std::ifstream af(argv[7], std::ios::binary);
+        if (af.is_open()) {
+            std::stringstream ass;
+            ass << af.rdbuf();
+            TimeIrService::parseAnnualEventYearHtml(ass.str(), annual);
         }
-        return d;
-    };
+    }
 
     WeatherViewData wdata;
     wdata.cityIndex = 0;
     wdata.cityNameFa = L"تهران";
-    if (argc >= 8) {
-        std::ifstream wf(argv[7], std::ios::binary);
+    if (argc >= 9) {
+        std::ifstream wf(argv[8], std::ios::binary);
         if (wf.is_open()) {
             std::stringstream wss;
             wss << wf.rdbuf();
@@ -486,20 +482,34 @@ int runPreviewMode(int argc, LPWSTR* argv) {
         }
     }
 
+    DayViewData today;
+    today.dayOffset = 0;
+    today.info = Calendar::getLocalDateWithOffset(0, hasSnap ? snap.hijriOffset : 0);
+    today.syncState = SyncState::Synced;
+    if (hasSnap) {
+        today.hasSyncedDataForToday = true;
+        for (const auto& ev : snap.events) {
+            if (ev.jalaliDay == today.info.jalali.day) today.events.push_back(ev);
+        }
+    }
+
     PopupWindow popup;
     popup.setActiveTab(PopupTab::Calendar);
-    popup.setState(makeDayView(0), wdata, false, false, false);
-    bool ok1 = popup.renderToPng(todayLight, 2.0f);
+    popup.setState(today, annual, wdata, false, false, false);
+    bool ok1 = popup.renderToPng(p1, 2.0f);
 
-    popup.setState(makeDayView(1), wdata, false, false, false);
-    bool ok2 = popup.renderToPng(tomLight, 2.0f);
+    popup.setActiveTab(PopupTab::Holidays);
+    popup.setSelectedHolidayMonth(3); // Khordad (4 holidays)
+    popup.setState(today, annual, wdata, false, false, false);
+    bool ok2 = popup.renderToPng(p2, 2.0f);
 
-    popup.setState(makeDayView(-1), wdata, true, true, true);
-    bool ok3 = popup.renderToPng(yestDark, 2.0f);
+    popup.setSelectedHolidayMonth(1); // Farvardin (9 holidays, scrollable!)
+    popup.setState(today, annual, wdata, true, true, false);
+    bool ok3 = popup.renderToPng(p3, 2.0f);
 
-    popup.setActiveTab(PopupTab::Weather);
-    popup.setState(makeDayView(1), wdata, false, false, false);
-    bool ok4 = popup.renderToPng(weaLight, 2.0f);
+    popup.setSelectedHolidayMonth(9); // Azar (0 holidays)
+    popup.setState(today, annual, wdata, false, false, false);
+    bool ok4 = popup.renderToPng(p4, 2.0f);
 
     return (ok1 && ok2 && ok3 && ok4) ? 0 : 2;
 }

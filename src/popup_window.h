@@ -11,7 +11,8 @@
 
 enum class PopupTab {
     Calendar = 0,
-    Weather  = 1
+    Holidays = 1,
+    Weather  = 2
 };
 
 class PopupWindow {
@@ -37,7 +38,15 @@ public:
         std::function<void(int dayDelta)> onDayNavigate
     );
 
-    void setState(const DayViewData& data, const WeatherViewData& weather, bool isDark, bool startupEnabled, bool showHijri);
+    void setState(
+        const DayViewData& data,
+        const AnnualHolidaysData& annual,
+        const WeatherViewData& weather,
+        bool isDark,
+        bool startupEnabled,
+        bool showHijri
+    );
+    void setSelectedHolidayMonth(int month);
     void showAnchoredTo(const RECT& anchorRect, HWND taskbarHwnd);
     void hideAnimated();
     void hideImmediate();
@@ -49,7 +58,9 @@ private:
     enum class HitTarget {
         None,
         TabCalendar,
+        TabHolidays,
         TabWeather,
+        HolidayMonth,
         CityButton,
         PrevDayButton,
         NextDayButton,
@@ -63,10 +74,12 @@ private:
         IDWriteTextLayout* layout = nullptr;
         float height = 0.0f;
         bool isHoliday = false;
+        int dayNum = 0;
+        std::wstring subtitle;
     };
 
     struct LayoutMetrics {
-        float cardWidth = 362.0f;
+        float cardWidth = 368.0f;
         float cardHeight = 260.0f;
         float shadowLeft = 14.0f;
         float shadowRight = 14.0f;
@@ -93,7 +106,9 @@ private:
 
         D2D1_RECT_F tabPillRect{};
         D2D1_RECT_F tabCalRect{};
+        D2D1_RECT_F tabHolidaysRect{};
         D2D1_RECT_F tabWeatherRect{};
+        D2D1_RECT_F monthBtnRects[12]{};
         D2D1_RECT_F cityBtnRect{};
         D2D1_RECT_F prevDayBtnRect{};
         D2D1_RECT_F nextDayBtnRect{};
@@ -116,11 +131,12 @@ private:
     bool ensureSurface(int pxWidth, int pxHeight);
     void renderCard(ID2D1RenderTarget* rt, float dpiScale);
     void renderCalendarBody(ID2D1RenderTarget* rt, bool isDark);
+    void renderHolidaysBody(ID2D1RenderTarget* rt, bool isDark);
     void renderWeatherBody(ID2D1RenderTarget* rt, bool isDark);
     void redrawAndPresent(BYTE alpha);
     void updatePositionFromAnchor();
 
-    HitTarget hitTest(float dipX, float dipY) const;
+    HitTarget hitTest(float dipX, float dipY, int& outMonthIdx) const;
     void onAnimTick();
 
     HINSTANCE m_hInst = nullptr;
@@ -153,8 +169,11 @@ private:
     int m_surfH = 0;
 
     DayViewData m_data;
+    AnnualHolidaysData m_annual;
     WeatherViewData m_weather;
     PopupTab m_activeTab = PopupTab::Calendar;
+    int m_selectedHolidayMonth = 0; // 1..12 (0 = auto current month)
+    int m_hoveredMonthIdx = -1;     // 0..11
     bool m_isDark = false;
     bool m_startupEnabled = false;
     bool m_showHijri = false;
