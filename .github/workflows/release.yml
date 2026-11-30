@@ -1,0 +1,69 @@
+name: Build and Release TorobTime
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build standalone TorobTime.exe
+        shell: cmd
+        run: build.bat
+
+      - name: Generate SHA-256 checksum
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash -Path "TorobTime.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  TorobTime.exe" | Out-File -FilePath "TorobTime.exe.sha256" -Encoding ascii -NoNewline
+          Write-Output "Built TorobTime.exe ($((Get-Item TorobTime.exe).Length) bytes), SHA-256: $hash"
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $sizeKB = [math]::Round((Get-Item "TorobTime.exe").Length / 1024, 1)
+          $hash = (Get-FileHash -Path "TorobTime.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+
+          $notes = @"
+          ## TorobTime $tag
+
+          تک‌فایل اجرایی سبک و بومی ویندوز (بدون نیاز به نصب یا Runtime اضافه).
+
+          ### امکانات این نسخه
+          - **پاپ‌آپ تقویم روی Hover ساعت Taskbar** (ویندوز ۱۰ و ۱۱، پشتیبانی از HiDPI و چند مانیتور)
+          - **تاریخ شمسی و میلادی** (و گزینه نمایش **هجری قمری** از منوی کلیک‌راست Tray) + دکمه‌های **دیروز / فردا / بازگشت به امروز**
+          - **مناسبت‌های روز و تعطیلات رسمی سالیانه** به تفکیک ۱۲ ماه از ``time.ir`` با کش محلی و کارکرد آفلاین
+          - **پیش‌بینی ۸ روزه آب‌وهوا** (از ``Open-Meteo``، انتخاب از میان ۲۰ شهر ایران)
+          - **۳ تم ظاهری**: روشن، تاریک و **شیشه‌ای (Liquid Glass)** + هماهنگی خودکار با تم ویندوز
+          - **شروع خودکار با ویندوز (Startup)** بدون نیاز به دسترسی Administrator
+
+          ### فایل دانلود
+          - ``TorobTime.exe`` (~$sizeKB KB)
+          - **SHA-256:** ``$hash``
+          "@
+
+          $notes | Out-File -FilePath "release_notes.md" -Encoding utf8
+
+          gh release create $tag `
+            "TorobTime.exe" `
+            "TorobTime.exe.sha256" `
+            --title "TorobTime $tag" `
+            --notes-file "release_notes.md"
