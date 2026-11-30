@@ -13,10 +13,11 @@ enum TrayMenuCmd : UINT {
     IDM_THEME_SYSTEM  = 1004,
     IDM_THEME_LIGHT   = 1005,
     IDM_THEME_DARK    = 1006,
-    IDM_SHOW_HIJRI    = 1007,
-    IDM_STARTUP       = 1008,
-    IDM_REFRESH       = 1009,
-    IDM_EXIT          = 1010,
+    IDM_THEME_GLASS   = 1007,
+    IDM_SHOW_HIJRI    = 1008,
+    IDM_STARTUP       = 1009,
+    IDM_REFRESH       = 1010,
+    IDM_EXIT          = 1011,
     IDM_CITY_BASE     = 2000 // 2000 .. 2050 for weather cities
 };
 
