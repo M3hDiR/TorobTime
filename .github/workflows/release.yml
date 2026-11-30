@@ -20,7 +20,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Build standalone TorobTime.exe
         shell: cmd
@@ -62,8 +62,14 @@ jobs:
 
           $notes | Out-File -FilePath "release_notes.md" -Encoding utf8
 
-          gh release create $tag `
-            "TorobTime.exe" `
-            "TorobTime.exe.sha256" `
-            --title "TorobTime $tag" `
-            --notes-file "release_notes.md"
+          $repo = "${{ github.repository }}"
+          gh release view $tag --repo $repo *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag "TorobTime.exe" "TorobTime.exe.sha256" --clobber --repo $repo
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            gh release edit $tag --title "TorobTime $tag" --notes-file "release_notes.md" --repo $repo
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            gh release create $tag "TorobTime.exe" "TorobTime.exe.sha256" --title "TorobTime $tag" --notes-file "release_notes.md" --repo $repo
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
