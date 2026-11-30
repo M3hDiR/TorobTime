@@ -128,19 +128,23 @@ YMD jdnToHijri(int64_t jdn, int dayOffset) {
     return { y, m, d };
 }
 
-TodayCalendarInfo getLocalToday(int hijriOffset) {
+TodayCalendarInfo getLocalDateWithOffset(int dayOffset, int hijriOffset) {
     SYSTEMTIME st{};
     GetLocalTime(&st);
 
-    TodayCalendarInfo info{};
-    info.gregorian = { st.wYear, st.wMonth, st.wDay };
-    info.dayOfWeek = st.wDayOfWeek; // 0=Sun..6=Sat
-    info.isWeekend = (st.wDayOfWeek == 5); // Friday in Iran
+    int64_t jdn = gregorianToJdn(st.wYear, st.wMonth, st.wDay) + static_cast<int64_t>(dayOffset);
 
-    int64_t jdn = gregorianToJdn(st.wYear, st.wMonth, st.wDay);
+    TodayCalendarInfo info{};
+    info.gregorian = jdnToGregorian(jdn);
+    info.dayOfWeek = static_cast<int>(((jdn + 1) % 7 + 7) % 7); // 0=Sun..6=Sat
+    info.isWeekend = (info.dayOfWeek == 5); // Friday in Iran
     info.jalali = jdnToJalali(jdn);
     info.hijri = jdnToHijri(jdn, hijriOffset);
     return info;
+}
+
+TodayCalendarInfo getLocalToday(int hijriOffset) {
+    return getLocalDateWithOffset(0, hijriOffset);
 }
 
 std::wstring toPersianDigits(const std::wstring& input) {

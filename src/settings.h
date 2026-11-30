@@ -19,6 +19,10 @@ bool resolveIsDarkTheme(ThemeMode mode);
 bool isStartupEnabled();
 bool setStartupEnabled(bool enable);
 
+// Show Hijri (Islamic) calendar row (default: false)
+bool loadShowHijri();
+void saveShowHijri(bool show);
+
 // Weather city selection (index into Weather::getCities())
 int loadCityIndex();
 void saveCityIndex(int index);

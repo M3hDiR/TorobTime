@@ -44,6 +44,8 @@ struct DayViewData {
     std::vector<CalendarEvent> events;
     SyncState syncState = SyncState::Idle;
     bool hasSyncedDataForToday = false;
+    int dayOffset = 0; // 0=today, -1=yesterday, +1=tomorrow
+    bool isOutsideSyncedMonth = false;
 };
 
 constexpr UINT WM_APP_DATA_UPDATED = WM_APP + 101;
@@ -56,8 +58,9 @@ public:
     void initialize(HWND notifyHwnd);
     void requestSync(bool force = false);
 
-    // Always instantaneous, thread-safe snapshot for today
+    // Always instantaneous, thread-safe snapshot for today or offset day
     DayViewData getTodayData();
+    DayViewData getDateData(int dayOffset);
 
     // Parse helper exposed for offline verification/testing
     static bool parseTimeIrHtml(const std::string& htmlUtf8, MonthSnapshot& out);

@@ -12,9 +12,10 @@ enum TrayMenuCmd : UINT {
     IDM_THEME_SYSTEM = 1003,
     IDM_THEME_LIGHT  = 1004,
     IDM_THEME_DARK   = 1005,
-    IDM_STARTUP      = 1006,
-    IDM_REFRESH      = 1007,
-    IDM_EXIT         = 1008,
+    IDM_SHOW_HIJRI   = 1006,
+    IDM_STARTUP      = 1007,
+    IDM_REFRESH      = 1008,
+    IDM_EXIT         = 1009,
     IDM_CITY_BASE    = 2000 // 2000 .. 2050 for weather cities
 };
 
@@ -26,7 +27,7 @@ public:
     bool create(HWND ownerHwnd, int jalaliDay, bool darkTaskbar, const std::wstring& tooltip);
     void update(int jalaliDay, bool darkTaskbar, const std::wstring& tooltip);
     void remove();
-    void showContextMenu(ThemeMode themeMode, bool startupEnabled, int activeCityIndex);
+    void showContextMenu(ThemeMode themeMode, bool startupEnabled, bool showHijri, int activeCityIndex);
     int showCityMenuAt(POINT screenPt, int activeCityIndex);
 
 private:
