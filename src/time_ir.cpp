@@ -1049,7 +1049,7 @@ DayViewData TimeIrService::getDateData(int dayOffset) {
             }
         }
     } else if (annual.valid && annual.jalaliYear == view.info.jalali.year) {
-        // Bonus: use annual cache so yesterday/tomorrow crossing into another month STILL shows full events & holidays!
+        // Fallback to cached annual events when navigating outside the current month
         view.hasSyncedDataForToday = true;
         for (const auto& ev : annual.allEvents) {
             if (ev.jalaliYear == view.info.jalali.year &&

@@ -8,10 +8,7 @@
 
 #include <windows.h>
 #include <shellapi.h>
-#include <fstream>
-#include <sstream>
 #include <string>
-#include <vector>
 
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
@@ -446,97 +443,11 @@ private:
     ULONGLONG m_pinTick = 0;
 };
 
-// Optional CLI preview generator:
-// TorobTime.exe --preview <cal_light.png> <hol_khordad_light.png> <hol_farv_dark.png> <hol_azar_light.png> [time_ir.html] [event_year.html] [weather.json]
-int runPreviewMode(int argc, LPWSTR* argv) {
-    if (argc < 6) return 1;
-    std::wstring p1 = argv[2];
-    std::wstring p2 = argv[3];
-    std::wstring p3 = argv[4];
-    std::wstring p4 = argv[5];
-
-    MonthSnapshot snap;
-    bool hasSnap = false;
-    if (argc >= 7) {
-        std::ifstream f(argv[6], std::ios::binary);
-        if (f.is_open()) {
-            std::stringstream ss;
-            ss << f.rdbuf();
-            hasSnap = TimeIrService::parseTimeIrHtml(ss.str(), snap);
-        }
-    }
-
-    AnnualHolidaysData annual;
-    if (argc >= 8) {
-        std::ifstream af(argv[7], std::ios::binary);
-        if (af.is_open()) {
-            std::stringstream ass;
-            ass << af.rdbuf();
-            TimeIrService::parseAnnualEventYearHtml(ass.str(), annual);
-        }
-    }
-
-    WeatherViewData wdata;
-    wdata.cityIndex = 0;
-    wdata.cityNameFa = L"تهران";
-    if (argc >= 9) {
-        std::ifstream wf(argv[8], std::ios::binary);
-        if (wf.is_open()) {
-            std::stringstream wss;
-            wss << wf.rdbuf();
-            WeatherService::parseOpenMeteoJson(wss.str(), wdata);
-            wdata.cityIndex = 0;
-            wdata.cityNameFa = L"تهران";
-            wdata.syncState = SyncState::Synced;
-        }
-    }
-
-    DayViewData today;
-    today.dayOffset = 0;
-    today.info = Calendar::getLocalDateWithOffset(0, hasSnap ? snap.hijriOffset : 0);
-    today.syncState = SyncState::Synced;
-    if (hasSnap) {
-        today.hasSyncedDataForToday = true;
-        for (const auto& ev : snap.events) {
-            if (ev.jalaliDay == today.info.jalali.day) today.events.push_back(ev);
-        }
-    }
-
-    PopupWindow popup;
-    popup.setActiveTab(PopupTab::Calendar);
-    popup.setState(today, annual, wdata, VisualTheme::LiquidGlass, true, false);
-    bool ok1 = popup.renderGlassPreviewToPng(p1, true, 2.0f);  // Calendar Dark Liquid Glass
-
-    popup.setState(today, annual, wdata, VisualTheme::LiquidGlass, false, false);
-    bool ok2 = popup.renderGlassPreviewToPng(p2, false, 2.0f); // Calendar Light Liquid Glass
-
-    popup.setActiveTab(PopupTab::Weather);
-    popup.setState(today, annual, wdata, VisualTheme::LiquidGlass, true, false);
-    bool ok3 = popup.renderGlassPreviewToPng(p3, true, 2.0f);  // Weather Dark Liquid Glass
-
-    popup.setActiveTab(PopupTab::Holidays);
-    popup.setSelectedHolidayMonth(3);
-    popup.setState(today, annual, wdata, VisualTheme::LiquidGlass, false, false);
-    bool ok4 = popup.renderGlassPreviewToPng(p4, false, 2.0f); // Holidays Light Liquid Glass
-
-    return (ok1 && ok2 && ok3 && ok4) ? 0 : 2;
-}
-
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-
-    int argc = 0;
-    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    if (argv && argc >= 2 && wcscmp(argv[1], L"--preview") == 0) {
-        int code = runPreviewMode(argc, argv);
-        LocalFree(argv);
-        CoUninitialize();
-        return code;
-    }
-    if (argv) LocalFree(argv);
 
     HANDLE hMutex = CreateMutexW(nullptr, TRUE, L"Local\\TorobTime_SingleInstance_Mutex");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {

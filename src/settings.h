@@ -5,7 +5,7 @@ enum class ThemeMode : int {
     System      = 0, // Follow Windows AppsUseLightTheme (default)
     Light       = 1,
     Dark        = 2,
-    LiquidGlass = 3  // Apple-inspired Liquid Glass translucent frosted style
+    LiquidGlass = 3  // Frosted translucent glass style with backdrop refraction
 };
 
 enum class VisualTheme : int {

@@ -32,7 +32,7 @@ cl /nologo /std:c++20 /O2 /MT /EHsc /utf-8 /DUNICODE /D_UNICODE /DNOMINMAX /W3 ^
    build\resource.res ^
    /link /SUBSYSTEM:WINDOWS /OPT:REF /OPT:ICF ^
    user32.lib gdi32.lib shell32.lib advapi32.lib ole32.lib oleaut32.lib ^
-   d2d1.lib dwrite.lib windowscodecs.lib shcore.lib winhttp.lib dwmapi.lib
+   d2d1.lib dwrite.lib shcore.lib winhttp.lib dwmapi.lib
 
 if errorlevel 1 exit /b 1
 

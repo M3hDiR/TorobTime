@@ -1,6 +1,5 @@
 #include "popup_window.h"
 #include "calendar.h"
-#include <wincodec.h>
 #include <shellscalingapi.h>
 #include <dwmapi.h>
 #include <windowsx.h>
@@ -10,7 +9,6 @@
 
 #pragma comment(lib, "d2d1.lib")
 #pragma comment(lib, "dwrite.lib")
-#pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "shcore.lib")
 #pragma comment(lib, "dwmapi.lib")
 
@@ -46,7 +44,7 @@ D2D1_COLOR_F rgb(uint8_t r, uint8_t g, uint8_t b, float a = 1.0f) {
 ThemePalette getPalette(VisualTheme theme, bool darkBackdrop) {
     if (theme == VisualTheme::LiquidGlass) {
         if (darkBackdrop) {
-            // Apple Liquid Glass over dark/vivid wallpaper
+            // Frosted glass palette adapted for dark backdrops
             return ThemePalette{
                 rgb(24,  28,  38,  0.42f), // cardBg tint
                 rgb(255, 255, 255, 0.55f), // cardBorder
@@ -54,7 +52,7 @@ ThemePalette getPalette(VisualTheme theme, bool darkBackdrop) {
                 rgb(255, 255, 255, 0.98f), // textPrimary
                 rgb(240, 245, 255, 0.86f), // textSecondary
                 rgb(218, 226, 240, 0.68f), // textMuted
-                rgb(112, 206, 255, 1.00f), // accent (luminous iOS sky-glass blue)
+                rgb(112, 206, 255, 1.00f), // accent
                 rgb(255, 126, 118, 1.00f), // holiday
                 rgb(255, 255, 255, 0.16f), // btnHoverBg
                 rgb(255, 255, 255, 0.18f), // pillActiveBg
@@ -68,7 +66,7 @@ ThemePalette getPalette(VisualTheme theme, bool darkBackdrop) {
                 0.36f
             };
         } else {
-            // Apple Liquid Glass over bright/light wallpaper
+            // Frosted glass palette adapted for light backdrops
             return ThemePalette{
                 rgb(255, 255, 255, 0.46f), // cardBg tint
                 rgb(255, 255, 255, 0.82f), // cardBorder
@@ -76,7 +74,7 @@ ThemePalette getPalette(VisualTheme theme, bool darkBackdrop) {
                 rgb(18,  22,  30,  0.96f), // textPrimary
                 rgb(36,  44,  58,  0.84f), // textSecondary
                 rgb(68,  78,  96,  0.72f), // textMuted
-                rgb(0,   113, 227, 1.00f), // accent (Apple vibrant sapphire)
+                rgb(0,   113, 227, 1.00f), // accent
                 rgb(214, 48,  42,  1.00f), // holiday
                 rgb(255, 255, 255, 0.42f), // btnHoverBg
                 rgb(255, 255, 255, 0.54f), // pillActiveBg
@@ -1235,45 +1233,6 @@ void PopupWindow::captureDesktopBackdrop() {
     ReleaseDC(nullptr, screenDC);
 }
 
-void PopupWindow::generateSyntheticBackdrop(int pxW, int pxH, bool darkWallpaper) {
-    m_backdropW = pxW;
-    m_backdropH = pxH;
-    m_backdropOrigin = { 0, 0 };
-    m_winPos = { 0, 0 };
-    m_backdropBgra.resize(static_cast<size_t>(pxW) * pxH * 4);
-
-    // Rich macOS/iOS-style layered flowing color waves so Liquid Glass blur + refraction shines!
-    for (int y = 0; y < pxH; ++y) {
-        float ny = static_cast<float>(y) / std::max(1, pxH - 1);
-        for (int x = 0; x < pxW; ++x) {
-            float nx = static_cast<float>(x) / std::max(1, pxW - 1);
-            float wave1 = 0.5f + 0.5f * std::sin(nx * 4.2f + ny * 2.6f);
-            float wave2 = 0.5f + 0.5f * std::cos(nx * 2.8f - ny * 4.0f + 0.9f);
-            float spot  = std::exp(-((nx - 0.72f) * (nx - 0.72f) + (ny - 0.28f) * (ny - 0.28f)) * 7.5f);
-            float spot2 = std::exp(-((nx - 0.24f) * (nx - 0.24f) + (ny - 0.74f) * (ny - 0.74f)) * 6.5f);
-
-            float r, g, b;
-            if (darkWallpaper) {
-                // Deep sapphire / indigo / violet / warm coral aurora (iOS 26 dark wallpaper style)
-                r = 22.0f + wave1 * 48.0f + spot * 175.0f + spot2 * 30.0f;
-                g = 34.0f + wave2 * 64.0f + spot * 68.0f  + spot2 * 138.0f;
-                b = 76.0f + wave1 * 95.0f + spot * 128.0f + spot2 * 155.0f;
-            } else {
-                // Luminous pastel sky / cyan / peach / lavender (iOS 26 light wallpaper style)
-                r = 192.0f + wave1 * 46.0f + spot * 48.0f - spot2 * 26.0f;
-                g = 212.0f + wave2 * 32.0f - spot * 18.0f + spot2 * 24.0f;
-                b = 238.0f - wave1 * 18.0f + spot2 * 16.0f;
-            }
-            size_t idx = (static_cast<size_t>(y) * pxW + x) * 4;
-            m_backdropBgra[idx + 0] = static_cast<uint8_t>(std::clamp(b, 0.0f, 255.0f));
-            m_backdropBgra[idx + 1] = static_cast<uint8_t>(std::clamp(g, 0.0f, 255.0f));
-            m_backdropBgra[idx + 2] = static_cast<uint8_t>(std::clamp(r, 0.0f, 255.0f));
-            m_backdropBgra[idx + 3] = 255;
-        }
-    }
-    m_hasBackdrop = true;
-}
-
 ID2D1Bitmap* PopupWindow::buildLiquidGlassBitmap(ID2D1RenderTarget* rt, float dpiScale) {
     if (!rt || !m_hasBackdrop || m_backdropW <= 0 || m_backdropH <= 0) return nullptr;
 
@@ -2025,7 +1984,7 @@ void PopupWindow::renderCard(ID2D1RenderTarget* rt, float dpiScale) {
     }
     rt->SetTransform(D2D1::Matrix3x2F::Scale(dpiScale, dpiScale));
 
-    // 2. Card fill & border (Standard Solid OR Apple Liquid Glass optical stack!)
+    // 2. Card fill and border (solid theme or frosted glass surface)
     ID2D1SolidColorBrush* bgBrush = nullptr;
     ID2D1SolidColorBrush* borderBrush = nullptr;
     ID2D1SolidColorBrush* divBrush = nullptr;
@@ -2560,149 +2519,4 @@ LRESULT PopupWindow::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         }
     }
     return DefWindowProcW(m_hwnd, msg, wParam, lParam);
-}
-
-bool PopupWindow::renderToPng(const std::wstring& pngPath, float dpiScale) {
-    if (!m_d2dFactory && !initGraphics()) return false;
-
-    m_layout.pointerOnTop = false;
-    m_layout.pointerOffsetX = 300.0f;
-    computeLayout(dpiScale);
-
-    UINT pxW = static_cast<UINT>(std::ceil(m_layout.totalWidth * dpiScale));
-    UINT pxH = static_cast<UINT>(std::ceil(m_layout.totalHeight * dpiScale));
-
-    IWICImagingFactory* wic = nullptr;
-    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)))) {
-        return false;
-    }
-
-    IWICBitmap* bmp = nullptr;
-    bool ok = false;
-    if (SUCCEEDED(wic->CreateBitmap(pxW, pxH, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bmp))) {
-        D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
-            D2D1_RENDER_TARGET_TYPE_DEFAULT,
-            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
-            96.0f, 96.0f
-        );
-        ID2D1RenderTarget* rt = nullptr;
-        if (SUCCEEDED(m_d2dFactory->CreateWicBitmapRenderTarget(bmp, props, &rt))) {
-            rt->BeginDraw();
-            renderCard(rt, dpiScale);
-            rt->EndDraw();
-            rt->Release();
-
-            IWICStream* stream = nullptr;
-            IWICBitmapEncoder* encoder = nullptr;
-            IWICBitmapFrameEncode* frame = nullptr;
-            if (SUCCEEDED(wic->CreateStream(&stream)) &&
-                SUCCEEDED(stream->InitializeFromFilename(pngPath.c_str(), GENERIC_WRITE)) &&
-                SUCCEEDED(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) &&
-                SUCCEEDED(encoder->Initialize(stream, WICBitmapEncoderNoCache)) &&
-                SUCCEEDED(encoder->CreateNewFrame(&frame, nullptr)) &&
-                SUCCEEDED(frame->Initialize(nullptr)) &&
-                SUCCEEDED(frame->SetSize(pxW, pxH))) {
-                WICPixelFormatGUID pf = GUID_WICPixelFormat32bppPBGRA;
-                frame->SetPixelFormat(&pf);
-                if (SUCCEEDED(frame->WriteSource(bmp, nullptr)) &&
-                    SUCCEEDED(frame->Commit()) &&
-                    SUCCEEDED(encoder->Commit())) {
-                    ok = true;
-                }
-            }
-            safeRelease(frame);
-            safeRelease(encoder);
-            safeRelease(stream);
-        }
-        bmp->Release();
-    }
-    wic->Release();
-    return ok;
-}
-
-bool PopupWindow::renderGlassPreviewToPng(const std::wstring& pngPath, bool darkWallpaper, float dpiScale) {
-    if (!m_d2dFactory && !initGraphics()) return false;
-
-    m_theme = VisualTheme::LiquidGlass;
-    m_layout.pointerOnTop = false;
-    m_layout.pointerOffsetX = 304.0f;
-    computeLayout(dpiScale);
-
-    UINT pxW = static_cast<UINT>(std::ceil(m_layout.totalWidth * dpiScale));
-    UINT pxH = static_cast<UINT>(std::ceil(m_layout.totalHeight * dpiScale));
-
-    generateSyntheticBackdrop(static_cast<int>(pxW), static_cast<int>(pxH), darkWallpaper);
-
-    IWICImagingFactory* wic = nullptr;
-    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)))) {
-        return false;
-    }
-
-    IWICBitmap* bmp = nullptr;
-    bool ok = false;
-    if (SUCCEEDED(wic->CreateBitmap(pxW, pxH, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bmp))) {
-        D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
-            D2D1_RENDER_TARGET_TYPE_DEFAULT,
-            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
-            96.0f, 96.0f
-        );
-        ID2D1RenderTarget* rt = nullptr;
-        if (SUCCEEDED(m_d2dFactory->CreateWicBitmapRenderTarget(bmp, props, &rt))) {
-            // Render the popup card into an offscreen bitmap, then composite over the synthetic wallpaper!
-            IWICBitmap* cardBmp = nullptr;
-            if (SUCCEEDED(wic->CreateBitmap(pxW, pxH, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &cardBmp))) {
-                ID2D1RenderTarget* cardRt = nullptr;
-                if (SUCCEEDED(m_d2dFactory->CreateWicBitmapRenderTarget(cardBmp, props, &cardRt))) {
-                    cardRt->BeginDraw();
-                    renderCard(cardRt, dpiScale);
-                    cardRt->EndDraw();
-                    cardRt->Release();
-                }
-
-                // Draw synthetic wallpaper first, then composite the Liquid Glass popup on top!
-                ID2D1Bitmap* wallD2d = nullptr;
-                ID2D1Bitmap* cardD2d = nullptr;
-                D2D1_BITMAP_PROPERTIES bprops = D2D1::BitmapProperties(
-                    D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)
-                );
-                rt->CreateBitmap(D2D1::SizeU(pxW, pxH), m_backdropBgra.data(), pxW * 4, &bprops, &wallD2d);
-                rt->CreateBitmapFromWicBitmap(cardBmp, &cardD2d);
-
-                rt->BeginDraw();
-                if (wallD2d) rt->DrawBitmap(wallD2d, D2D1::RectF(0, 0, static_cast<float>(pxW), static_cast<float>(pxH)));
-                if (cardD2d) rt->DrawBitmap(cardD2d, D2D1::RectF(0, 0, static_cast<float>(pxW), static_cast<float>(pxH)));
-                rt->EndDraw();
-
-                safeRelease(wallD2d);
-                safeRelease(cardD2d);
-                cardBmp->Release();
-            }
-            rt->Release();
-
-            IWICStream* stream = nullptr;
-            IWICBitmapEncoder* encoder = nullptr;
-            IWICBitmapFrameEncode* frame = nullptr;
-            if (SUCCEEDED(wic->CreateStream(&stream)) &&
-                SUCCEEDED(stream->InitializeFromFilename(pngPath.c_str(), GENERIC_WRITE)) &&
-                SUCCEEDED(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) &&
-                SUCCEEDED(encoder->Initialize(stream, WICBitmapEncoderNoCache)) &&
-                SUCCEEDED(encoder->CreateNewFrame(&frame, nullptr)) &&
-                SUCCEEDED(frame->Initialize(nullptr)) &&
-                SUCCEEDED(frame->SetSize(pxW, pxH))) {
-                WICPixelFormatGUID pf = GUID_WICPixelFormat32bppPBGRA;
-                frame->SetPixelFormat(&pf);
-                if (SUCCEEDED(frame->WriteSource(bmp, nullptr)) &&
-                    SUCCEEDED(frame->Commit()) &&
-                    SUCCEEDED(encoder->Commit())) {
-                    ok = true;
-                }
-            }
-            safeRelease(frame);
-            safeRelease(encoder);
-            safeRelease(stream);
-        }
-        bmp->Release();
-    }
-    wic->Release();
-    return ok;
 }

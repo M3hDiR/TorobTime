@@ -51,11 +51,6 @@ public:
     void hideAnimated();
     void hideImmediate();
 
-    // Renders the current popup card directly to a PNG file (for visual verification)
-    bool renderToPng(const std::wstring& pngPath, float dpiScale = 1.5f);
-    // Renders Liquid Glass card composited over a synthetic colorful wallpaper backdrop
-    bool renderGlassPreviewToPng(const std::wstring& pngPath, bool darkWallpaper, float dpiScale = 2.0f);
-
 private:
     enum class HitTarget {
         None,
@@ -132,7 +127,6 @@ private:
     void computeLayout(float dpiScale);
     bool ensureSurface(int pxWidth, int pxHeight);
     void captureDesktopBackdrop();
-    void generateSyntheticBackdrop(int pxW, int pxH, bool darkWallpaper);
     ID2D1Bitmap* buildLiquidGlassBitmap(ID2D1RenderTarget* rt, float dpiScale);
     bool isEffectiveDark() const;
     void renderCard(ID2D1RenderTarget* rt, float dpiScale);
