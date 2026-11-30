@@ -2,14 +2,17 @@
 #include "calendar.h"
 #include <wincodec.h>
 #include <shellscalingapi.h>
+#include <dwmapi.h>
 #include <windowsx.h>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 #pragma comment(lib, "d2d1.lib")
 #pragma comment(lib, "dwrite.lib")
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "shcore.lib")
+#pragma comment(lib, "dwmapi.lib")
 
 namespace {
 
@@ -40,8 +43,55 @@ D2D1_COLOR_F rgb(uint8_t r, uint8_t g, uint8_t b, float a = 1.0f) {
     return D2D1::ColorF(r / 255.0f, g / 255.0f, b / 255.0f, a);
 }
 
-ThemePalette getPalette(bool isDark) {
-    if (!isDark) {
+ThemePalette getPalette(VisualTheme theme, bool darkBackdrop) {
+    if (theme == VisualTheme::LiquidGlass) {
+        if (darkBackdrop) {
+            // Apple Liquid Glass over dark/vivid wallpaper
+            return ThemePalette{
+                rgb(24,  28,  38,  0.42f), // cardBg tint
+                rgb(255, 255, 255, 0.55f), // cardBorder
+                rgb(255, 255, 255, 0.22f), // divider
+                rgb(255, 255, 255, 0.98f), // textPrimary
+                rgb(240, 245, 255, 0.86f), // textSecondary
+                rgb(218, 226, 240, 0.68f), // textMuted
+                rgb(112, 206, 255, 1.00f), // accent (luminous iOS sky-glass blue)
+                rgb(255, 126, 118, 1.00f), // holiday
+                rgb(255, 255, 255, 0.16f), // btnHoverBg
+                rgb(255, 255, 255, 0.18f), // pillActiveBg
+                rgb(255, 255, 255, 0.42f), // pillActiveBorder
+                rgb(16,  20,  28,  0.34f), // tabTrackBg
+                rgb(255, 255, 255, 0.24f), // tabActiveBg
+                rgb(255, 255, 255, 0.52f), // tabActiveBorder
+                rgb(255, 255, 255, 0.12f), // todayRowBg
+                rgb(255, 255, 255, 0.22f), // rangeTrackBg
+                rgb(255, 255, 255, 0.45f), // scrollThumb
+                0.36f
+            };
+        } else {
+            // Apple Liquid Glass over bright/light wallpaper
+            return ThemePalette{
+                rgb(255, 255, 255, 0.46f), // cardBg tint
+                rgb(255, 255, 255, 0.82f), // cardBorder
+                rgb(20,  28,  42,  0.14f), // divider
+                rgb(18,  22,  30,  0.96f), // textPrimary
+                rgb(36,  44,  58,  0.84f), // textSecondary
+                rgb(68,  78,  96,  0.72f), // textMuted
+                rgb(0,   113, 227, 1.00f), // accent (Apple vibrant sapphire)
+                rgb(214, 48,  42,  1.00f), // holiday
+                rgb(255, 255, 255, 0.42f), // btnHoverBg
+                rgb(255, 255, 255, 0.54f), // pillActiveBg
+                rgb(255, 255, 255, 0.86f), // pillActiveBorder
+                rgb(20,  30,  48,  0.10f), // tabTrackBg
+                rgb(255, 255, 255, 0.72f), // tabActiveBg
+                rgb(255, 255, 255, 0.92f), // tabActiveBorder
+                rgb(255, 255, 255, 0.34f), // todayRowBg
+                rgb(20,  30,  48,  0.16f), // rangeTrackBg
+                rgb(30,  40,  58,  0.34f), // scrollThumb
+                0.20f
+            };
+        }
+    }
+    if (theme == VisualTheme::Light) {
         return ThemePalette{
             rgb(250, 248, 242),       // cardBg (#FAF8F2)
             rgb(228, 223, 212),       // cardBorder
@@ -195,6 +245,109 @@ void drawMoonIcon(ID2D1RenderTarget* rt, ID2D1Brush* brush, float cx, float cy, 
         geo->Release();
     }
     factory->Release();
+}
+
+void drawGlassDropletIcon(ID2D1RenderTarget* rt, ID2D1Brush* brush, float cx, float cy, float radius) {
+    ID2D1Factory* factory = nullptr;
+    rt->GetFactory(&factory);
+    if (!factory) return;
+
+    ID2D1PathGeometry* geo = nullptr;
+    if (SUCCEEDED(factory->CreatePathGeometry(&geo)) && geo) {
+        ID2D1GeometrySink* sink = nullptr;
+        if (SUCCEEDED(geo->Open(&sink)) && sink) {
+            float r = radius;
+            D2D1_POINT_2F topPt = D2D1::Point2F(cx, cy - r * 1.10f);
+            D2D1_POINT_2F rightPt = D2D1::Point2F(cx + r * 0.78f, cy + r * 0.25f);
+            D2D1_POINT_2F leftPt = D2D1::Point2F(cx - r * 0.78f, cy + r * 0.25f);
+            sink->BeginFigure(topPt, D2D1_FIGURE_BEGIN_FILLED);
+            sink->AddBezier(D2D1::BezierSegment(
+                D2D1::Point2F(cx + r * 0.35f, cy - r * 0.55f),
+                D2D1::Point2F(cx + r * 0.84f, cy - r * 0.10f),
+                rightPt
+            ));
+            sink->AddArc(D2D1::ArcSegment(
+                leftPt, D2D1::SizeF(r * 0.78f, r * 0.78f),
+                0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL
+            ));
+            sink->AddBezier(D2D1::BezierSegment(
+                D2D1::Point2F(cx - r * 0.84f, cy - r * 0.10f),
+                D2D1::Point2F(cx - r * 0.35f, cy - r * 0.55f),
+                topPt
+            ));
+            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink->Close();
+            sink->Release();
+            rt->DrawGeometry(geo, brush, 1.45f);
+
+            // Inner specular glint dot inside the droplet
+            rt->FillEllipse(
+                D2D1::Ellipse(D2D1::Point2F(cx - r * 0.22f, cy + r * 0.22f), r * 0.18f, r * 0.26f),
+                brush
+            );
+        }
+        geo->Release();
+    }
+    factory->Release();
+}
+
+// Fast O(1)-per-pixel separable box blur (3 passes approximate Gaussian blur smoothly)
+void boxBlurChannel(const std::vector<uint8_t>& src, std::vector<uint8_t>& tmp, std::vector<uint8_t>& dst, int w, int h, int radius) {
+    if (radius < 1 || w <= 0 || h <= 0) {
+        dst = src;
+        return;
+    }
+    const int win = 2 * radius + 1;
+    // Horizontal pass
+    for (int y = 0; y < h; ++y) {
+        const uint8_t* row = &src[y * w * 4];
+        uint8_t* out = &tmp[y * w * 4];
+        int sumB = 0, sumG = 0, sumR = 0;
+        for (int k = -radius; k <= radius; ++k) {
+            int cx = std::clamp(k, 0, w - 1) * 4;
+            sumB += row[cx + 0];
+            sumG += row[cx + 1];
+            sumR += row[cx + 2];
+        }
+        for (int x = 0; x < w; ++x) {
+            out[x * 4 + 0] = static_cast<uint8_t>(sumB / win);
+            out[x * 4 + 1] = static_cast<uint8_t>(sumG / win);
+            out[x * 4 + 2] = static_cast<uint8_t>(sumR / win);
+            out[x * 4 + 3] = 255;
+
+            int xSub = std::clamp(x - radius, 0, w - 1) * 4;
+            int xAdd = std::clamp(x + radius + 1, 0, w - 1) * 4;
+            sumB += row[xAdd + 0] - row[xSub + 0];
+            sumG += row[xAdd + 1] - row[xSub + 1];
+            sumR += row[xAdd + 2] - row[xSub + 2];
+        }
+    }
+    // Vertical pass
+    for (int x = 0; x < w; ++x) {
+        int sumB = 0, sumG = 0, sumR = 0;
+        for (int k = -radius; k <= radius; ++k) {
+            int cy = std::clamp(k, 0, h - 1);
+            int idx = (cy * w + x) * 4;
+            sumB += tmp[idx + 0];
+            sumG += tmp[idx + 1];
+            sumR += tmp[idx + 2];
+        }
+        for (int y = 0; y < h; ++y) {
+            int oidx = (y * w + x) * 4;
+            dst[oidx + 0] = static_cast<uint8_t>(sumB / win);
+            dst[oidx + 1] = static_cast<uint8_t>(sumG / win);
+            dst[oidx + 2] = static_cast<uint8_t>(sumR / win);
+            dst[oidx + 3] = 255;
+
+            int ySub = std::clamp(y - radius, 0, h - 1);
+            int yAdd = std::clamp(y + radius + 1, 0, h - 1);
+            int iSub = (ySub * w + x) * 4;
+            int iAdd = (yAdd * w + x) * 4;
+            sumB += tmp[iAdd + 0] - tmp[iSub + 0];
+            sumG += tmp[iAdd + 1] - tmp[iSub + 1];
+            sumR += tmp[iAdd + 2] - tmp[iSub + 2];
+        }
+    }
 }
 
 void drawSunIcon(ID2D1RenderTarget* rt, ID2D1Brush* brush, float cx, float cy, float radius, float rayStroke = 1.4f) {
@@ -636,21 +789,28 @@ void PopupWindow::setSelectedHolidayMonth(int month) {
     }
 }
 
+bool PopupWindow::isEffectiveDark() const {
+    if (m_theme == VisualTheme::Dark) return true;
+    if (m_theme == VisualTheme::Light) return false;
+    return m_backdropLuma < 0.50f;
+}
+
 void PopupWindow::setState(
     const DayViewData& data,
     const AnnualHolidaysData& annual,
     const WeatherViewData& weather,
-    bool isDark,
+    VisualTheme theme,
     bool startupEnabled,
     bool showHijri
 ) {
     bool dayChanged = (m_data.info.jalali.day != data.info.jalali.day ||
                        m_data.info.jalali.month != data.info.jalali.month ||
                        m_data.events.size() != data.events.size());
+    bool switchedToGlass = (theme == VisualTheme::LiquidGlass && m_theme != VisualTheme::LiquidGlass);
     m_data = data;
     m_annual = annual;
     m_weather = weather;
-    m_isDark = isDark;
+    m_theme = theme;
     m_startupEnabled = startupEnabled;
     m_showHijri = showHijri;
     if (m_selectedHolidayMonth < 1 || m_selectedHolidayMonth > 12) {
@@ -663,7 +823,16 @@ void PopupWindow::setState(
 
     if (m_visible && m_hwnd) {
         updatePositionFromAnchor();
-        redrawAndPresent(static_cast<BYTE>(std::clamp(m_alpha, 0.0f, 1.0f) * 255.0f));
+        if (switchedToGlass || (m_theme == VisualTheme::LiquidGlass && !m_hasBackdrop)) {
+            ShowWindow(m_hwnd, SW_HIDE);
+            DwmFlush();
+            captureDesktopBackdrop();
+            redrawAndPresent(static_cast<BYTE>(std::clamp(m_alpha, 0.0f, 1.0f) * 255.0f));
+            SetWindowPos(m_hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        } else {
+            redrawAndPresent(static_cast<BYTE>(std::clamp(m_alpha, 0.0f, 1.0f) * 255.0f));
+        }
     }
 }
 
@@ -896,7 +1065,7 @@ void PopupWindow::computeLayout(float dpiScale) {
     float btnH = 28.0f;
     float btnY = L.footerTopY + (L.footerHeight - btnH) * 0.5f;
 
-    float themeW = 94.0f;
+    float themeW = 100.0f;
     L.themeBtnRect = D2D1::RectF(
         L.cardX + L.cardWidth - padX - themeW + 6.0f,
         btnY,
@@ -1019,8 +1188,230 @@ bool PopupWindow::ensureSurface(int pxWidth, int pxHeight) {
     return true;
 }
 
-void PopupWindow::renderCalendarBody(ID2D1RenderTarget* rt, bool isDark) {
-    const ThemePalette pal = getPalette(isDark);
+void PopupWindow::captureDesktopBackdrop() {
+    m_hasBackdrop = false;
+    int extraTop = static_cast<int>(std::ceil(260.0f * m_dpiScale));
+    int extraSide = static_cast<int>(std::ceil(24.0f * m_dpiScale));
+
+    int capX = m_winPos.x - extraSide;
+    int capY = m_winPos.y - extraTop;
+    int capW = m_surfW + extraSide * 2;
+    int capH = m_surfH + extraTop + static_cast<int>(std::ceil(40.0f * m_dpiScale));
+    if (capW <= 0 || capH <= 0) return;
+
+    HDC screenDC = GetDC(nullptr);
+    if (!screenDC) return;
+    HDC memDC = CreateCompatibleDC(screenDC);
+    if (!memDC) {
+        ReleaseDC(nullptr, screenDC);
+        return;
+    }
+
+    BITMAPINFO bmi{};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = capW;
+    bmi.bmiHeader.biHeight = -capH;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+
+    void* bits = nullptr;
+    HBITMAP bmp = CreateDIBSection(memDC, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (bmp && bits) {
+        HBITMAP old = static_cast<HBITMAP>(SelectObject(memDC, bmp));
+        if (BitBlt(memDC, 0, 0, capW, capH, screenDC, capX, capY, SRCCOPY)) {
+            m_backdropW = capW;
+            m_backdropH = capH;
+            m_backdropOrigin = { capX, capY };
+            m_backdropBgra.resize(static_cast<size_t>(capW) * capH * 4);
+            std::memcpy(m_backdropBgra.data(), bits, m_backdropBgra.size());
+            m_hasBackdrop = true;
+        }
+        SelectObject(memDC, old);
+        DeleteObject(bmp);
+    }
+
+    DeleteDC(memDC);
+    ReleaseDC(nullptr, screenDC);
+}
+
+void PopupWindow::generateSyntheticBackdrop(int pxW, int pxH, bool darkWallpaper) {
+    m_backdropW = pxW;
+    m_backdropH = pxH;
+    m_backdropOrigin = { 0, 0 };
+    m_winPos = { 0, 0 };
+    m_backdropBgra.resize(static_cast<size_t>(pxW) * pxH * 4);
+
+    // Rich macOS/iOS-style layered flowing color waves so Liquid Glass blur + refraction shines!
+    for (int y = 0; y < pxH; ++y) {
+        float ny = static_cast<float>(y) / std::max(1, pxH - 1);
+        for (int x = 0; x < pxW; ++x) {
+            float nx = static_cast<float>(x) / std::max(1, pxW - 1);
+            float wave1 = 0.5f + 0.5f * std::sin(nx * 4.2f + ny * 2.6f);
+            float wave2 = 0.5f + 0.5f * std::cos(nx * 2.8f - ny * 4.0f + 0.9f);
+            float spot  = std::exp(-((nx - 0.72f) * (nx - 0.72f) + (ny - 0.28f) * (ny - 0.28f)) * 7.5f);
+            float spot2 = std::exp(-((nx - 0.24f) * (nx - 0.24f) + (ny - 0.74f) * (ny - 0.74f)) * 6.5f);
+
+            float r, g, b;
+            if (darkWallpaper) {
+                // Deep sapphire / indigo / violet / warm coral aurora (iOS 26 dark wallpaper style)
+                r = 22.0f + wave1 * 48.0f + spot * 175.0f + spot2 * 30.0f;
+                g = 34.0f + wave2 * 64.0f + spot * 68.0f  + spot2 * 138.0f;
+                b = 76.0f + wave1 * 95.0f + spot * 128.0f + spot2 * 155.0f;
+            } else {
+                // Luminous pastel sky / cyan / peach / lavender (iOS 26 light wallpaper style)
+                r = 192.0f + wave1 * 46.0f + spot * 48.0f - spot2 * 26.0f;
+                g = 212.0f + wave2 * 32.0f - spot * 18.0f + spot2 * 24.0f;
+                b = 238.0f - wave1 * 18.0f + spot2 * 16.0f;
+            }
+            size_t idx = (static_cast<size_t>(y) * pxW + x) * 4;
+            m_backdropBgra[idx + 0] = static_cast<uint8_t>(std::clamp(b, 0.0f, 255.0f));
+            m_backdropBgra[idx + 1] = static_cast<uint8_t>(std::clamp(g, 0.0f, 255.0f));
+            m_backdropBgra[idx + 2] = static_cast<uint8_t>(std::clamp(r, 0.0f, 255.0f));
+            m_backdropBgra[idx + 3] = 255;
+        }
+    }
+    m_hasBackdrop = true;
+}
+
+ID2D1Bitmap* PopupWindow::buildLiquidGlassBitmap(ID2D1RenderTarget* rt, float dpiScale) {
+    if (!rt || !m_hasBackdrop || m_backdropW <= 0 || m_backdropH <= 0) return nullptr;
+
+    int pxW = static_cast<int>(std::ceil(m_layout.totalWidth * dpiScale));
+    int pxH = static_cast<int>(std::ceil(m_layout.totalHeight * dpiScale));
+    if (pxW <= 0 || pxH <= 0) return nullptr;
+
+    // Work at 1/2 resolution for super smooth & fast (<0.5ms) 3-pass frosted blur + refraction
+    const int bw = std::max(32, pxW / 2);
+    const int bh = std::max(32, pxH / 2);
+    const int offX = m_winPos.x - m_backdropOrigin.x;
+    const int offY = m_winPos.y - m_backdropOrigin.y;
+
+    std::vector<uint8_t> bufA(static_cast<size_t>(bw) * bh * 4);
+    std::vector<uint8_t> bufB(static_cast<size_t>(bw) * bh * 4);
+    std::vector<uint8_t> tmp(static_cast<size_t>(bw) * bh * 4);
+
+    // 1. Sample aligned region from desktop backdrop & apply Vibrancy saturation boost (1.40x)
+    double lumaSum = 0.0;
+    int lumaCount = 0;
+
+    float cardL = (m_layout.cardX / m_layout.totalWidth) * bw;
+    float cardR = ((m_layout.cardX + m_layout.cardWidth) / m_layout.totalWidth) * bw;
+    float cardT = (m_layout.cardY / m_layout.totalHeight) * bh;
+    float cardB = ((m_layout.cardY + m_layout.cardHeight) / m_layout.totalHeight) * bh;
+
+    for (int y = 0; y < bh; ++y) {
+        int sy = std::clamp(offY + (y * pxH) / bh, 0, m_backdropH - 1);
+        for (int x = 0; x < bw; ++x) {
+            int sx = std::clamp(offX + (x * pxW) / bw, 0, m_backdropW - 1);
+            size_t sidx = (static_cast<size_t>(sy) * m_backdropW + sx) * 4;
+            float b = m_backdropBgra[sidx + 0];
+            float g = m_backdropBgra[sidx + 1];
+            float r = m_backdropBgra[sidx + 2];
+
+            float luma = 0.299f * r + 0.587f * g + 0.114f * b;
+            if (x >= cardL && x <= cardR && y >= cardT && y <= cardB) {
+                lumaSum += luma;
+                ++lumaCount;
+            }
+
+            // Vibrancy boost
+            const float sat = 1.38f;
+            r = std::clamp(luma + (r - luma) * sat, 0.0f, 255.0f);
+            g = std::clamp(luma + (g - luma) * sat, 0.0f, 255.0f);
+            b = std::clamp(luma + (b - luma) * sat, 0.0f, 255.0f);
+
+            size_t didx = (static_cast<size_t>(y) * bw + x) * 4;
+            bufA[didx + 0] = static_cast<uint8_t>(b);
+            bufA[didx + 1] = static_cast<uint8_t>(g);
+            bufA[didx + 2] = static_cast<uint8_t>(r);
+            bufA[didx + 3] = 255;
+        }
+    }
+
+    if (lumaCount > 0) {
+        m_backdropLuma = static_cast<float>((lumaSum / lumaCount) / 255.0);
+    }
+
+    // 2. 3-pass separable box blur (equivalent to smooth ~14 DIP Gaussian frosted glass)
+    int blurRad = std::clamp(static_cast<int>(std::round(7.5f * dpiScale)), 4, 18);
+    boxBlurChannel(bufA, tmp, bufB, bw, bh, blurRad);
+    boxBlurChannel(bufB, tmp, bufA, bw, bh, blurRad);
+    boxBlurChannel(bufA, tmp, bufB, bw, bh, blurRad);
+
+    // 3. Curved Liquid Glass Rim Refraction + Chromatic Micro-Dispersion
+    float cx = (cardL + cardR) * 0.5f;
+    float cy = (cardT + cardB) * 0.5f;
+    float halfW = (cardR - cardL) * 0.5f;
+    float halfH = (cardB - cardT) * 0.5f;
+    float rad = (16.0f / m_layout.totalWidth) * bw;
+    float rimW = std::max(6.0f, (18.0f / m_layout.totalWidth) * bw);
+
+    auto sampleChannel = [&](float fx, float fy, int ch) -> float {
+        int ix = std::clamp(static_cast<int>(fx), 0, bw - 1);
+        int iy = std::clamp(static_cast<int>(fy), 0, bh - 1);
+        return static_cast<float>(bufB[(static_cast<size_t>(iy) * bw + ix) * 4 + ch]);
+    };
+
+    for (int y = 0; y < bh; ++y) {
+        for (int x = 0; x < bw; ++x) {
+            // Rounded-box signed distance (negative inside card)
+            float px = std::fabs(x - cx) - (halfW - rad);
+            float py = std::fabs(y - cy) - (halfH - rad);
+            float qx = std::max(px, 0.0f);
+            float qy = std::max(py, 0.0f);
+            float sdf = std::sqrt(qx * qx + qy * qy) + std::min(std::max(px, py), 0.0f) - rad;
+            float distInside = -sdf; // >0 inside rounded card
+
+            size_t didx = (static_cast<size_t>(y) * bw + x) * 4;
+            if (distInside > 0.0f && distInside < rimW) {
+                float f = 1.0f - (distInside / rimW);
+                float f2 = f * f;
+
+                // Outward edge normal approximation
+                float nx = (x - cx) / std::max(1.0f, halfW);
+                float ny = (y - cy) / std::max(1.0f, halfH);
+                float len = std::sqrt(nx * nx + ny * ny);
+                if (len > 0.001f) { nx /= len; ny /= len; }
+
+                // Lens refraction warp pulls pixels inward along curved rim + chromatic dispersion
+                float warp = f2 * 7.5f;
+                float sx = x - nx * warp;
+                float sy = y - ny * warp;
+                float disp = f2 * 1.6f;
+
+                float b = sampleChannel(sx - nx * disp, sy - ny * disp, 0);
+                float g = sampleChannel(sx,             sy,             1);
+                float r = sampleChannel(sx + nx * disp, sy + ny * disp, 2);
+
+                // Subtle Fresnel glass meniscus brightness along top/left curve
+                float topLeftBias = std::clamp((-nx * 0.45f - ny * 0.55f) * 0.5f + 0.5f, 0.0f, 1.0f);
+                float glow = f2 * (14.0f + 26.0f * topLeftBias);
+
+                bufA[didx + 0] = static_cast<uint8_t>(std::clamp(b + glow, 0.0f, 255.0f));
+                bufA[didx + 1] = static_cast<uint8_t>(std::clamp(g + glow, 0.0f, 255.0f));
+                bufA[didx + 2] = static_cast<uint8_t>(std::clamp(r + glow, 0.0f, 255.0f));
+                bufA[didx + 3] = 255;
+            } else {
+                bufA[didx + 0] = bufB[didx + 0];
+                bufA[didx + 1] = bufB[didx + 1];
+                bufA[didx + 2] = bufB[didx + 2];
+                bufA[didx + 3] = 255;
+            }
+        }
+    }
+
+    ID2D1Bitmap* bitmap = nullptr;
+    D2D1_BITMAP_PROPERTIES bprops = D2D1::BitmapProperties(
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)
+    );
+    rt->CreateBitmap(D2D1::SizeU(static_cast<UINT32>(bw), static_cast<UINT32>(bh)), bufA.data(), bw * 4, &bprops, &bitmap);
+    return bitmap;
+}
+
+void PopupWindow::renderCalendarBody(ID2D1RenderTarget* rt) {
+    const bool isDark = isEffectiveDark();
+    const ThemePalette pal = getPalette(m_theme, isDark);
     const LayoutMetrics& L = m_layout;
     const float padX = 22.0f;
     const float cardLeft = L.cardX;
@@ -1222,8 +1613,9 @@ void PopupWindow::renderCalendarBody(ID2D1RenderTarget* rt, bool isDark) {
     safeRelease(thumbBrush);
 }
 
-void PopupWindow::renderHolidaysBody(ID2D1RenderTarget* rt, bool isDark) {
-    const ThemePalette pal = getPalette(isDark);
+void PopupWindow::renderHolidaysBody(ID2D1RenderTarget* rt) {
+    const bool isDark = isEffectiveDark();
+    const ThemePalette pal = getPalette(m_theme, isDark);
     const LayoutMetrics& L = m_layout;
     const float padX = 22.0f;
     const float cardLeft = L.cardX;
@@ -1410,8 +1802,9 @@ void PopupWindow::renderHolidaysBody(ID2D1RenderTarget* rt, bool isDark) {
     safeRelease(thumbBrush);
 }
 
-void PopupWindow::renderWeatherBody(ID2D1RenderTarget* rt, bool isDark) {
-    const ThemePalette pal = getPalette(isDark);
+void PopupWindow::renderWeatherBody(ID2D1RenderTarget* rt) {
+    const bool isDark = isEffectiveDark();
+    const ThemePalette pal = getPalette(m_theme, isDark);
     const LayoutMetrics& L = m_layout;
     const float padX = 22.0f;
     const float cardLeft = L.cardX;
@@ -1586,8 +1979,17 @@ void PopupWindow::renderWeatherBody(ID2D1RenderTarget* rt, bool isDark) {
 }
 
 void PopupWindow::renderCard(ID2D1RenderTarget* rt, float dpiScale) {
-    const ThemePalette pal = getPalette(m_isDark);
     const LayoutMetrics& L = m_layout;
+    const bool isGlass = (m_theme == VisualTheme::LiquidGlass);
+
+    // Build refracted glass backdrop bitmap first (also computes m_backdropLuma for adaptive contrast!)
+    ID2D1Bitmap* glassBmp = nullptr;
+    if (isGlass && m_hasBackdrop) {
+        glassBmp = buildLiquidGlassBitmap(rt, dpiScale);
+    }
+
+    const bool effDark = isEffectiveDark();
+    const ThemePalette pal = getPalette(m_theme, effDark);
 
     rt->SetTransform(D2D1::Matrix3x2F::Scale(dpiScale, dpiScale));
     rt->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
@@ -1599,14 +2001,17 @@ void PopupWindow::renderCard(ID2D1RenderTarget* rt, float dpiScale) {
         L.cardX, L.cardY, L.cardWidth, L.cardHeight, 16.0f,
         L.pointerOnTop, L.cardX + L.pointerOffsetX, L.pointerWidth, L.pointerHeight
     );
-    if (!bubbleGeo) return;
+    if (!bubbleGeo) {
+        safeRelease(glassBmp);
+        return;
+    }
 
     // 1. Soft multi-ring drop shadow
     struct ShadowStep { float dy; float strokeW; float alphaMul; };
     const ShadowStep shadows[] = {
-        { 4.5f, 11.0f, 0.14f },
-        { 3.5f, 8.0f,  0.18f },
-        { 2.5f, 5.5f,  0.22f },
+        { 5.0f, 12.0f, 0.14f },
+        { 3.8f, 8.5f,  0.18f },
+        { 2.6f, 5.5f,  0.22f },
         { 1.5f, 3.2f,  0.28f },
         { 0.8f, 1.5f,  0.34f }
     };
@@ -1620,7 +2025,7 @@ void PopupWindow::renderCard(ID2D1RenderTarget* rt, float dpiScale) {
     }
     rt->SetTransform(D2D1::Matrix3x2F::Scale(dpiScale, dpiScale));
 
-    // 2. Card fill & border
+    // 2. Card fill & border (Standard Solid OR Apple Liquid Glass optical stack!)
     ID2D1SolidColorBrush* bgBrush = nullptr;
     ID2D1SolidColorBrush* borderBrush = nullptr;
     ID2D1SolidColorBrush* divBrush = nullptr;
@@ -1647,8 +2052,123 @@ void PopupWindow::renderCard(ID2D1RenderTarget* rt, float dpiScale) {
     rt->CreateSolidColorBrush(pal.tabActiveBg, &tabActiveBrush);
     rt->CreateSolidColorBrush(pal.tabActiveBorder, &tabActiveBorderBrush);
 
-    if (bgBrush) rt->FillGeometry(bubbleGeo, bgBrush);
-    if (borderBrush) rt->DrawGeometry(bubbleGeo, borderBrush, 1.0f);
+    if (isGlass) {
+        // Clip refracted frosted backdrop + luminous specular sheen cleanly to bubbleGeo
+        ID2D1Layer* glassLayer = nullptr;
+        if (SUCCEEDED(rt->CreateLayer(nullptr, &glassLayer)) && glassLayer) {
+            rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), bubbleGeo), glassLayer);
+
+            if (glassBmp) {
+                rt->DrawBitmap(
+                    glassBmp,
+                    D2D1::RectF(0.0f, 0.0f, L.totalWidth, L.totalHeight),
+                    1.0f,
+                    D2D1_BITMAP_INTERPOLATION_MODE_LINEAR
+                );
+            }
+
+            // Translucent vertical glass tint gradient
+            D2D1_GRADIENT_STOP tintStops[2]{};
+            if (effDark) {
+                tintStops[0] = { 0.0f, rgb(36, 42, 58, 0.36f) };
+                tintStops[1] = { 1.0f, rgb(18, 22, 32, 0.50f) };
+            } else {
+                tintStops[0] = { 0.0f, rgb(255, 255, 255, 0.54f) };
+                tintStops[1] = { 1.0f, rgb(242, 247, 255, 0.40f) };
+            }
+            ID2D1GradientStopCollection* tintColl = nullptr;
+            if (SUCCEEDED(rt->CreateGradientStopCollection(tintStops, 2, &tintColl)) && tintColl) {
+                ID2D1LinearGradientBrush* tintBrush = nullptr;
+                if (SUCCEEDED(rt->CreateLinearGradientBrush(
+                    D2D1::LinearGradientBrushProperties(
+                        D2D1::Point2F(L.cardX, L.cardY),
+                        D2D1::Point2F(L.cardX, L.cardY + L.cardHeight)
+                    ), tintColl, &tintBrush)) && tintBrush) {
+                    rt->FillRectangle(D2D1::RectF(0.0f, 0.0f, L.totalWidth, L.totalHeight), tintBrush);
+                    tintBrush->Release();
+                }
+                tintColl->Release();
+            }
+
+            // Upper-left Liquid Glass specular sheen reflection
+            D2D1_GRADIENT_STOP sheenStops[3]{
+                { 0.0f, rgb(255, 255, 255, effDark ? 0.22f : 0.48f) },
+                { 0.45f, rgb(235, 246, 255, effDark ? 0.07f : 0.18f) },
+                { 1.0f, rgb(255, 255, 255, 0.0f) }
+            };
+            ID2D1GradientStopCollection* sheenColl = nullptr;
+            if (SUCCEEDED(rt->CreateGradientStopCollection(sheenStops, 3, &sheenColl)) && sheenColl) {
+                ID2D1RadialGradientBrush* sheenBrush = nullptr;
+                if (SUCCEEDED(rt->CreateRadialGradientBrush(
+                    D2D1::RadialGradientBrushProperties(
+                        D2D1::Point2F(L.cardX + L.cardWidth * 0.25f, L.cardY - 10.0f),
+                        D2D1::Point2F(0.0f, 0.0f),
+                        L.cardWidth * 0.85f,
+                        L.cardHeight * 0.55f
+                    ), sheenColl, &sheenBrush)) && sheenBrush) {
+                    rt->FillRectangle(D2D1::RectF(L.cardX, L.cardY, L.cardX + L.cardWidth, L.cardY + L.cardHeight), sheenBrush);
+                    sheenBrush->Release();
+                }
+                sheenColl->Release();
+            }
+
+            // Subtle bottom counter-reflection rim glow
+            D2D1_GRADIENT_STOP botStops[2]{
+                { 0.0f, rgb(255, 255, 255, 0.0f) },
+                { 1.0f, rgb(210, 236, 255, effDark ? 0.12f : 0.26f) }
+            };
+            ID2D1GradientStopCollection* botColl = nullptr;
+            if (SUCCEEDED(rt->CreateGradientStopCollection(botStops, 2, &botColl)) && botColl) {
+                ID2D1LinearGradientBrush* botBrush = nullptr;
+                if (SUCCEEDED(rt->CreateLinearGradientBrush(
+                    D2D1::LinearGradientBrushProperties(
+                        D2D1::Point2F(L.cardX, L.cardY + L.cardHeight - 36.0f),
+                        D2D1::Point2F(L.cardX, L.cardY + L.cardHeight + L.pointerHeight)
+                    ), botColl, &botBrush)) && botBrush) {
+                    rt->FillRectangle(D2D1::RectF(L.cardX, L.cardY + L.cardHeight - 36.0f, L.cardX + L.cardWidth, L.cardY + L.cardHeight + L.pointerHeight), botBrush);
+                    botBrush->Release();
+                }
+                botColl->Release();
+            }
+
+            rt->PopLayer();
+            glassLayer->Release();
+        } else if (bgBrush) {
+            rt->FillGeometry(bubbleGeo, bgBrush);
+        }
+
+        // Outer delicate dark contrast hairline + luminous Liquid Glass diagonal specular rim!
+        ID2D1SolidColorBrush* outerDark = nullptr;
+        if (SUCCEEDED(rt->CreateSolidColorBrush(rgb(0, 0, 0, effDark ? 0.30f : 0.12f), &outerDark)) && outerDark) {
+            rt->DrawGeometry(bubbleGeo, outerDark, 1.8f);
+            outerDark->Release();
+        }
+
+        D2D1_GRADIENT_STOP rimStops[4]{
+            { 0.00f, rgb(255, 255, 255, effDark ? 0.82f : 0.96f) },
+            { 0.38f, rgb(206, 234, 255, effDark ? 0.36f : 0.62f) },
+            { 0.72f, rgb(255, 255, 255, effDark ? 0.18f : 0.42f) },
+            { 1.00f, rgb(235, 246, 255, effDark ? 0.56f : 0.85f) }
+        };
+        ID2D1GradientStopCollection* rimColl = nullptr;
+        if (SUCCEEDED(rt->CreateGradientStopCollection(rimStops, 4, &rimColl)) && rimColl) {
+            ID2D1LinearGradientBrush* rimBrush = nullptr;
+            if (SUCCEEDED(rt->CreateLinearGradientBrush(
+                D2D1::LinearGradientBrushProperties(
+                    D2D1::Point2F(L.cardX, L.cardY),
+                    D2D1::Point2F(L.cardX + L.cardWidth, L.cardY + L.cardHeight)
+                ), rimColl, &rimBrush)) && rimBrush) {
+                rt->DrawGeometry(bubbleGeo, rimBrush, 1.25f);
+                rimBrush->Release();
+            }
+            rimColl->Release();
+        }
+    } else {
+        if (bgBrush) rt->FillGeometry(bubbleGeo, bgBrush);
+        if (borderBrush) rt->DrawGeometry(bubbleGeo, borderBrush, 1.0f);
+    }
+
+    safeRelease(glassBmp);
 
     const float padX = 22.0f;
     const float cardLeft = L.cardX;
@@ -1696,11 +2216,11 @@ void PopupWindow::renderCard(ID2D1RenderTarget* rt, float dpiScale) {
 
     // 5. Render Active View (Calendar, Holidays, or Weather)
     if (m_activeTab == PopupTab::Calendar) {
-        renderCalendarBody(rt, m_isDark);
+        renderCalendarBody(rt);
     } else if (m_activeTab == PopupTab::Holidays) {
-        renderHolidaysBody(rt, m_isDark);
+        renderHolidaysBody(rt);
     } else {
-        renderWeatherBody(rt, m_isDark);
+        renderWeatherBody(rt);
     }
 
     // 6. Divider #2
@@ -1712,19 +2232,23 @@ void PopupWindow::renderCard(ID2D1RenderTarget* rt, float dpiScale) {
         );
     }
 
-    // 7. FOOTER BAR: Theme toggle (right), Startup toggle (left), Refresh icon
+    // 7. FOOTER BAR: Theme toggle (right: Light -> Dark -> Liquid Glass -> Light), Startup toggle (left), Refresh icon
     if (m_hovered == HitTarget::ThemeButton && hoverBrush) {
         rt->FillRoundedRectangle(D2D1::RoundedRect(L.themeBtnRect, 8.0f, 8.0f), hoverBrush);
     }
     {
-        std::wstring themeLabel = m_isDark ? L"تم روشن" : L"تم تاریک";
+        // Shows the next theme in the cycle so clicking is always crystal clear
+        std::wstring themeLabel = (m_theme == VisualTheme::Light) ? L"تم تاریک"
+            : (m_theme == VisualTheme::Dark ? L"تم شیشه‌ای" : L"تم روشن");
         float iconCx = L.themeBtnRect.right - 14.0f;
         float iconCy = (L.themeBtnRect.top + L.themeBtnRect.bottom) * 0.5f;
         if (accentBrush) {
-            if (m_isDark) {
-                drawSunIcon(rt, accentBrush, iconCx, iconCy, 6.2f);
-            } else {
+            if (m_theme == VisualTheme::Light) {
                 drawMoonIcon(rt, accentBrush, iconCx, iconCy, 5.8f);
+            } else if (m_theme == VisualTheme::Dark) {
+                drawGlassDropletIcon(rt, accentBrush, iconCx, iconCy, 5.8f);
+            } else {
+                drawSunIcon(rt, accentBrush, iconCx, iconCy, 6.2f);
             }
             if (m_fmtFooter) {
                 D2D1_RECT_F rcLbl = D2D1::RectF(L.themeBtnRect.left + 4.0f, L.themeBtnRect.top, iconCx - 9.0f, L.themeBtnRect.bottom);
@@ -1828,6 +2352,9 @@ void PopupWindow::showAnchoredTo(const RECT& anchorRect, HWND taskbarHwnd) {
     updatePositionFromAnchor();
 
     if (!m_visible) {
+        if (m_theme == VisualTheme::LiquidGlass) {
+            captureDesktopBackdrop();
+        }
         m_visible = true;
         m_alpha = 0.0f;
         m_animStartTick = GetTickCount64();
@@ -1859,6 +2386,7 @@ void PopupWindow::hideImmediate() {
     }
     m_visible = false;
     m_hiding = false;
+    m_hasBackdrop = false;
     m_alpha = 0.0f;
     m_hovered = HitTarget::None;
 }
@@ -2062,6 +2590,93 @@ bool PopupWindow::renderToPng(const std::wstring& pngPath, float dpiScale) {
             rt->BeginDraw();
             renderCard(rt, dpiScale);
             rt->EndDraw();
+            rt->Release();
+
+            IWICStream* stream = nullptr;
+            IWICBitmapEncoder* encoder = nullptr;
+            IWICBitmapFrameEncode* frame = nullptr;
+            if (SUCCEEDED(wic->CreateStream(&stream)) &&
+                SUCCEEDED(stream->InitializeFromFilename(pngPath.c_str(), GENERIC_WRITE)) &&
+                SUCCEEDED(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) &&
+                SUCCEEDED(encoder->Initialize(stream, WICBitmapEncoderNoCache)) &&
+                SUCCEEDED(encoder->CreateNewFrame(&frame, nullptr)) &&
+                SUCCEEDED(frame->Initialize(nullptr)) &&
+                SUCCEEDED(frame->SetSize(pxW, pxH))) {
+                WICPixelFormatGUID pf = GUID_WICPixelFormat32bppPBGRA;
+                frame->SetPixelFormat(&pf);
+                if (SUCCEEDED(frame->WriteSource(bmp, nullptr)) &&
+                    SUCCEEDED(frame->Commit()) &&
+                    SUCCEEDED(encoder->Commit())) {
+                    ok = true;
+                }
+            }
+            safeRelease(frame);
+            safeRelease(encoder);
+            safeRelease(stream);
+        }
+        bmp->Release();
+    }
+    wic->Release();
+    return ok;
+}
+
+bool PopupWindow::renderGlassPreviewToPng(const std::wstring& pngPath, bool darkWallpaper, float dpiScale) {
+    if (!m_d2dFactory && !initGraphics()) return false;
+
+    m_theme = VisualTheme::LiquidGlass;
+    m_layout.pointerOnTop = false;
+    m_layout.pointerOffsetX = 304.0f;
+    computeLayout(dpiScale);
+
+    UINT pxW = static_cast<UINT>(std::ceil(m_layout.totalWidth * dpiScale));
+    UINT pxH = static_cast<UINT>(std::ceil(m_layout.totalHeight * dpiScale));
+
+    generateSyntheticBackdrop(static_cast<int>(pxW), static_cast<int>(pxH), darkWallpaper);
+
+    IWICImagingFactory* wic = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)))) {
+        return false;
+    }
+
+    IWICBitmap* bmp = nullptr;
+    bool ok = false;
+    if (SUCCEEDED(wic->CreateBitmap(pxW, pxH, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bmp))) {
+        D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
+            D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+            96.0f, 96.0f
+        );
+        ID2D1RenderTarget* rt = nullptr;
+        if (SUCCEEDED(m_d2dFactory->CreateWicBitmapRenderTarget(bmp, props, &rt))) {
+            // Render the popup card into an offscreen bitmap, then composite over the synthetic wallpaper!
+            IWICBitmap* cardBmp = nullptr;
+            if (SUCCEEDED(wic->CreateBitmap(pxW, pxH, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &cardBmp))) {
+                ID2D1RenderTarget* cardRt = nullptr;
+                if (SUCCEEDED(m_d2dFactory->CreateWicBitmapRenderTarget(cardBmp, props, &cardRt))) {
+                    cardRt->BeginDraw();
+                    renderCard(cardRt, dpiScale);
+                    cardRt->EndDraw();
+                    cardRt->Release();
+                }
+
+                // Draw synthetic wallpaper first, then composite the Liquid Glass popup on top!
+                ID2D1Bitmap* wallD2d = nullptr;
+                ID2D1Bitmap* cardD2d = nullptr;
+                D2D1_BITMAP_PROPERTIES bprops = D2D1::BitmapProperties(
+                    D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)
+                );
+                rt->CreateBitmap(D2D1::SizeU(pxW, pxH), m_backdropBgra.data(), pxW * 4, &bprops, &wallD2d);
+                rt->CreateBitmapFromWicBitmap(cardBmp, &cardD2d);
+
+                rt->BeginDraw();
+                if (wallD2d) rt->DrawBitmap(wallD2d, D2D1::RectF(0, 0, static_cast<float>(pxW), static_cast<float>(pxH)));
+                if (cardD2d) rt->DrawBitmap(cardD2d, D2D1::RectF(0, 0, static_cast<float>(pxW), static_cast<float>(pxH)));
+                rt->EndDraw();
+
+                safeRelease(wallD2d);
+                safeRelease(cardD2d);
+                cardBmp->Release();
+            }
             rt->Release();
 
             IWICStream* stream = nullptr;

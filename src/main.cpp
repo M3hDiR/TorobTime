@@ -80,8 +80,9 @@ public:
         AnnualHolidaysData annual = m_timeIr.getAnnualHolidays();
         WeatherViewData wdata = m_weather.getWeatherData();
         m_lastDay = data.info.jalali;
+        VisualTheme vtheme = Settings::resolveVisualTheme(m_themeMode);
         bool isDark = Settings::resolveIsDarkTheme(m_themeMode);
-        m_popup.setState(data, annual, wdata, isDark, m_startupEnabled, m_showHijri);
+        m_popup.setState(data, annual, wdata, vtheme, m_startupEnabled, m_showHijri);
         m_tray.create(m_hwnd, data.info.jalali.day, isDark, buildTooltip(data));
 
         SetTimer(m_hwnd, kTimerPoll, 50, nullptr);
@@ -126,9 +127,10 @@ private:
         DayViewData todayData = (m_calendarDayOffset == 0) ? viewData : m_timeIr.getTodayData();
         AnnualHolidaysData annual = m_timeIr.getAnnualHolidays();
         WeatherViewData wdata = m_weather.getWeatherData();
+        VisualTheme vtheme = Settings::resolveVisualTheme(m_themeMode);
         bool isDark = Settings::resolveIsDarkTheme(m_themeMode);
         m_startupEnabled = Settings::isStartupEnabled();
-        m_popup.setState(viewData, annual, wdata, isDark, m_startupEnabled, m_showHijri);
+        m_popup.setState(viewData, annual, wdata, vtheme, m_startupEnabled, m_showHijri);
         m_tray.update(todayData.info.jalali.day, isDark, buildTooltip(todayData));
     }
 
@@ -142,8 +144,14 @@ private:
     }
 
     void onToggleThemeClicked() {
-        bool currentlyDark = Settings::resolveIsDarkTheme(m_themeMode);
-        m_themeMode = currentlyDark ? ThemeMode::Light : ThemeMode::Dark;
+        VisualTheme cur = Settings::resolveVisualTheme(m_themeMode);
+        if (cur == VisualTheme::Light) {
+            m_themeMode = ThemeMode::Dark;
+        } else if (cur == VisualTheme::Dark) {
+            m_themeMode = ThemeMode::LiquidGlass;
+        } else {
+            m_themeMode = ThemeMode::Light;
+        }
         Settings::saveThemeMode(m_themeMode);
         refreshUiState();
     }
@@ -251,9 +259,9 @@ private:
                         DayViewData data = m_timeIr.getDateData(0);
                         AnnualHolidaysData annual = m_timeIr.getAnnualHolidays();
                         WeatherViewData wdata = m_weather.getWeatherData();
-                        bool isDark = Settings::resolveIsDarkTheme(m_themeMode);
+                        VisualTheme vtheme = Settings::resolveVisualTheme(m_themeMode);
                         m_startupEnabled = Settings::isStartupEnabled();
-                        m_popup.setState(data, annual, wdata, isDark, m_startupEnabled, m_showHijri);
+                        m_popup.setState(data, annual, wdata, vtheme, m_startupEnabled, m_showHijri);
                         m_popup.showAnchoredTo(m_pendingClockRect, m_pendingTaskbarHwnd);
                     }
                 }
@@ -309,9 +317,9 @@ private:
             DayViewData data = m_timeIr.getDateData(m_calendarDayOffset);
             AnnualHolidaysData annual = m_timeIr.getAnnualHolidays();
             WeatherViewData wdata = m_weather.getWeatherData();
-            bool isDark = Settings::resolveIsDarkTheme(m_themeMode);
+            VisualTheme vtheme = Settings::resolveVisualTheme(m_themeMode);
             m_startupEnabled = Settings::isStartupEnabled();
-            m_popup.setState(data, annual, wdata, isDark, m_startupEnabled, m_showHijri);
+            m_popup.setState(data, annual, wdata, vtheme, m_startupEnabled, m_showHijri);
             m_popup.showAnchoredTo(rc, tb);
             m_pinnedByClick = true;
             m_pinTick = GetTickCount64();
@@ -391,9 +399,10 @@ private:
                     case IDM_SHOW_HOLIDAYS: openPopupFromTray(PopupTab::Holidays, false); break;
                     case IDM_SHOW_WEATHER:  openPopupFromTray(PopupTab::Weather, false); break;
                     case IDM_THEME_SYSTEM:  setThemeMode(ThemeMode::System); break;
-                    case IDM_THEME_LIGHT:  setThemeMode(ThemeMode::Light); break;
-                    case IDM_THEME_DARK:   setThemeMode(ThemeMode::Dark); break;
-                    case IDM_SHOW_HIJRI:   onToggleHijriClicked(); break;
+                    case IDM_THEME_LIGHT:   setThemeMode(ThemeMode::Light); break;
+                    case IDM_THEME_DARK:    setThemeMode(ThemeMode::Dark); break;
+                    case IDM_THEME_GLASS:   setThemeMode(ThemeMode::LiquidGlass); break;
+                    case IDM_SHOW_HIJRI:    onToggleHijriClicked(); break;
                     case IDM_STARTUP:      onToggleStartupClicked(); break;
                     case IDM_REFRESH:      onRefreshClicked(); break;
                     case IDM_EXIT:         PostQuitMessage(0); break;
@@ -495,21 +504,20 @@ int runPreviewMode(int argc, LPWSTR* argv) {
 
     PopupWindow popup;
     popup.setActiveTab(PopupTab::Calendar);
-    popup.setState(today, annual, wdata, false, false, false);
-    bool ok1 = popup.renderToPng(p1, 2.0f);
+    popup.setState(today, annual, wdata, VisualTheme::LiquidGlass, true, false);
+    bool ok1 = popup.renderGlassPreviewToPng(p1, true, 2.0f);  // Calendar Dark Liquid Glass
+
+    popup.setState(today, annual, wdata, VisualTheme::LiquidGlass, false, false);
+    bool ok2 = popup.renderGlassPreviewToPng(p2, false, 2.0f); // Calendar Light Liquid Glass
+
+    popup.setActiveTab(PopupTab::Weather);
+    popup.setState(today, annual, wdata, VisualTheme::LiquidGlass, true, false);
+    bool ok3 = popup.renderGlassPreviewToPng(p3, true, 2.0f);  // Weather Dark Liquid Glass
 
     popup.setActiveTab(PopupTab::Holidays);
-    popup.setSelectedHolidayMonth(3); // Khordad (4 holidays)
-    popup.setState(today, annual, wdata, false, false, false);
-    bool ok2 = popup.renderToPng(p2, 2.0f);
-
-    popup.setSelectedHolidayMonth(1); // Farvardin (9 holidays, scrollable!)
-    popup.setState(today, annual, wdata, true, true, false);
-    bool ok3 = popup.renderToPng(p3, 2.0f);
-
-    popup.setSelectedHolidayMonth(9); // Azar (0 holidays)
-    popup.setState(today, annual, wdata, false, false, false);
-    bool ok4 = popup.renderToPng(p4, 2.0f);
+    popup.setSelectedHolidayMonth(3);
+    popup.setState(today, annual, wdata, VisualTheme::LiquidGlass, false, false);
+    bool ok4 = popup.renderGlassPreviewToPng(p4, false, 2.0f); // Holidays Light Liquid Glass
 
     return (ok1 && ok2 && ok3 && ok4) ? 0 : 2;
 }

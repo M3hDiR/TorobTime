@@ -39,7 +39,7 @@ bool TrayIcon::create(HWND ownerHwnd, int jalaliDay, bool darkTaskbar, const std
     m_nid.cbSize = sizeof(m_nid);
     m_nid.hWnd = m_hwnd;
     m_nid.uID = 1;
-    m_nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    m_nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
     m_nid.uCallbackMessage = WM_APP_TRAY_ICON;
     m_nid.hIcon = m_icon;
     wcsncpy_s(m_nid.szTip, tooltip.c_str(), _TRUNCATE);
@@ -48,6 +48,9 @@ bool TrayIcon::create(HWND ownerHwnd, int jalaliDay, bool darkTaskbar, const std
     if (m_added) {
         m_nid.uVersion = NOTIFYICON_VERSION_4;
         Shell_NotifyIconW(NIM_SETVERSION, &m_nid);
+        // Re-apply NIF_SHOWTIP after switching to NOTIFYICON_VERSION_4 so Windows displays szTip
+        m_nid.uFlags = NIF_TIP | NIF_SHOWTIP;
+        Shell_NotifyIconW(NIM_MODIFY, &m_nid);
     }
     return m_added;
 }
@@ -68,7 +71,7 @@ void TrayIcon::update(int jalaliDay, bool darkTaskbar, const std::wstring& toolt
         }
     }
     wcsncpy_s(m_nid.szTip, tooltip.c_str(), _TRUNCATE);
-    m_nid.uFlags = NIF_ICON | NIF_TIP;
+    m_nid.uFlags = NIF_ICON | NIF_TIP | NIF_SHOWTIP;
     Shell_NotifyIconW(NIM_MODIFY, &m_nid);
 }
 
@@ -112,6 +115,8 @@ void TrayIcon::showContextMenu(ThemeMode themeMode, bool startupEnabled, bool sh
                 IDM_THEME_LIGHT, L"تم روشن");
     AppendMenuW(hMenu, MF_STRING | (themeMode == ThemeMode::Dark ? MF_CHECKED : 0),
                 IDM_THEME_DARK, L"تم تاریک");
+    AppendMenuW(hMenu, MF_STRING | (themeMode == ThemeMode::LiquidGlass ? MF_CHECKED : 0),
+                IDM_THEME_GLASS, L"تم شیشه‌ای");
 
     AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(hMenu, MF_STRING | (startupEnabled ? MF_CHECKED : 0),

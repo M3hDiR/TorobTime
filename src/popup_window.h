@@ -42,7 +42,7 @@ public:
         const DayViewData& data,
         const AnnualHolidaysData& annual,
         const WeatherViewData& weather,
-        bool isDark,
+        VisualTheme theme,
         bool startupEnabled,
         bool showHijri
     );
@@ -53,6 +53,8 @@ public:
 
     // Renders the current popup card directly to a PNG file (for visual verification)
     bool renderToPng(const std::wstring& pngPath, float dpiScale = 1.5f);
+    // Renders Liquid Glass card composited over a synthetic colorful wallpaper backdrop
+    bool renderGlassPreviewToPng(const std::wstring& pngPath, bool darkWallpaper, float dpiScale = 2.0f);
 
 private:
     enum class HitTarget {
@@ -129,10 +131,14 @@ private:
 
     void computeLayout(float dpiScale);
     bool ensureSurface(int pxWidth, int pxHeight);
+    void captureDesktopBackdrop();
+    void generateSyntheticBackdrop(int pxW, int pxH, bool darkWallpaper);
+    ID2D1Bitmap* buildLiquidGlassBitmap(ID2D1RenderTarget* rt, float dpiScale);
+    bool isEffectiveDark() const;
     void renderCard(ID2D1RenderTarget* rt, float dpiScale);
-    void renderCalendarBody(ID2D1RenderTarget* rt, bool isDark);
-    void renderHolidaysBody(ID2D1RenderTarget* rt, bool isDark);
-    void renderWeatherBody(ID2D1RenderTarget* rt, bool isDark);
+    void renderCalendarBody(ID2D1RenderTarget* rt);
+    void renderHolidaysBody(ID2D1RenderTarget* rt);
+    void renderWeatherBody(ID2D1RenderTarget* rt);
     void redrawAndPresent(BYTE alpha);
     void updatePositionFromAnchor();
 
@@ -174,9 +180,17 @@ private:
     PopupTab m_activeTab = PopupTab::Calendar;
     int m_selectedHolidayMonth = 0; // 1..12 (0 = auto current month)
     int m_hoveredMonthIdx = -1;     // 0..11
-    bool m_isDark = false;
+    VisualTheme m_theme = VisualTheme::Light;
     bool m_startupEnabled = false;
     bool m_showHijri = false;
+
+    // Captured desktop backdrop for Liquid Glass refraction/blur
+    std::vector<uint8_t> m_backdropBgra;
+    int m_backdropW = 0;
+    int m_backdropH = 0;
+    POINT m_backdropOrigin{ 0, 0 };
+    bool m_hasBackdrop = false;
+    float m_backdropLuma = 0.25f;
     float m_dpiScale = 1.0f;
     float m_scrollY = 0.0f;
     LayoutMetrics m_layout;

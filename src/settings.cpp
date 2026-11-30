@@ -21,7 +21,7 @@ ThemeMode loadThemeMode() {
     DWORD type = 0;
     LONG res = RegQueryValueExW(hKey, kThemeValueName, nullptr, &type, reinterpret_cast<LPBYTE>(&val), &size);
     RegCloseKey(hKey);
-    if (res == ERROR_SUCCESS && type == REG_DWORD && val <= 2) {
+    if (res == ERROR_SUCCESS && type == REG_DWORD && val <= 3) {
         return static_cast<ThemeMode>(val);
     }
     return ThemeMode::System;
@@ -57,9 +57,21 @@ bool resolveIsDarkTheme(ThemeMode mode) {
     switch (mode) {
         case ThemeMode::Light: return false;
         case ThemeMode::Dark:  return true;
+        case ThemeMode::LiquidGlass:
         case ThemeMode::System:
         default:
             return isWindowsDarkTheme();
+    }
+}
+
+VisualTheme resolveVisualTheme(ThemeMode mode) {
+    switch (mode) {
+        case ThemeMode::Light:       return VisualTheme::Light;
+        case ThemeMode::Dark:        return VisualTheme::Dark;
+        case ThemeMode::LiquidGlass: return VisualTheme::LiquidGlass;
+        case ThemeMode::System:
+        default:
+            return isWindowsDarkTheme() ? VisualTheme::Dark : VisualTheme::Light;
     }
 }
 
