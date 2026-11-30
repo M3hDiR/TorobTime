@@ -33,10 +33,11 @@ public:
         std::function<void()> onToggleStartup,
         std::function<void()> onRefresh,
         std::function<void(POINT screenPt)> onSelectCity,
-        std::function<void(PopupTab)> onTabChanged
+        std::function<void(PopupTab)> onTabChanged,
+        std::function<void(int dayDelta)> onDayNavigate
     );
 
-    void setState(const DayViewData& data, const WeatherViewData& weather, bool isDark, bool startupEnabled);
+    void setState(const DayViewData& data, const WeatherViewData& weather, bool isDark, bool startupEnabled, bool showHijri);
     void showAnchoredTo(const RECT& anchorRect, HWND taskbarHwnd);
     void hideAnimated();
     void hideImmediate();
@@ -50,6 +51,9 @@ private:
         TabCalendar,
         TabWeather,
         CityButton,
+        PrevDayButton,
+        NextDayButton,
+        TodayButton,
         ThemeButton,
         StartupButton,
         RefreshButton
@@ -82,6 +86,7 @@ private:
         float bodyTopY = 0.0f;
         float bodyViewHeight = 0.0f;
         float bodyContentHeight = 0.0f;
+        float calInfoTopY = 0.0f;
         float divider2Y = 0.0f;
         float footerTopY = 0.0f;
         float footerHeight = 48.0f;
@@ -90,6 +95,9 @@ private:
         D2D1_RECT_F tabCalRect{};
         D2D1_RECT_F tabWeatherRect{};
         D2D1_RECT_F cityBtnRect{};
+        D2D1_RECT_F prevDayBtnRect{};
+        D2D1_RECT_F nextDayBtnRect{};
+        D2D1_RECT_F todayBtnRect{};
         D2D1_RECT_F themeBtnRect{};
         D2D1_RECT_F startupBtnRect{};
         D2D1_RECT_F refreshBtnRect{};
@@ -149,6 +157,7 @@ private:
     PopupTab m_activeTab = PopupTab::Calendar;
     bool m_isDark = false;
     bool m_startupEnabled = false;
+    bool m_showHijri = false;
     float m_dpiScale = 1.0f;
     float m_scrollY = 0.0f;
     LayoutMetrics m_layout;
@@ -168,6 +177,7 @@ private:
     std::function<void()> m_onRefresh;
     std::function<void(POINT screenPt)> m_onSelectCity;
     std::function<void(PopupTab)> m_onTabChanged;
+    std::function<void(int dayDelta)> m_onDayNavigate;
 
     static constexpr UINT_PTR kTimerAnim = 1;
 };

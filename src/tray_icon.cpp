@@ -83,7 +83,7 @@ void TrayIcon::remove() {
     }
 }
 
-void TrayIcon::showContextMenu(ThemeMode themeMode, bool startupEnabled, int activeCityIndex) {
+void TrayIcon::showContextMenu(ThemeMode themeMode, bool startupEnabled, bool showHijri, int activeCityIndex) {
     HMENU hMenu = CreatePopupMenu();
     if (!hMenu) return;
 
@@ -100,6 +100,9 @@ void TrayIcon::showContextMenu(ThemeMode themeMode, bool startupEnabled, int act
         }
         AppendMenuW(hMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(hCitySub), L"شهر آب‌وهوا");
     }
+
+    AppendMenuW(hMenu, MF_STRING | (showHijri ? MF_CHECKED : 0),
+                IDM_SHOW_HIJRI, L"نمایش تقویم هجری قمری");
 
     AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(hMenu, MF_STRING | (themeMode == ThemeMode::System ? MF_CHECKED : 0),

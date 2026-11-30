@@ -32,8 +32,9 @@ YMD jdnToJalali(int64_t jdn);
 // Tabular/Kuwaiti Islamic Hijri <-> JDN (used as offline fallback; synced with time.ir when online)
 YMD jdnToHijri(int64_t jdn, int dayOffset = 0);
 
-// Current local system date
+// Current local system date (dayOffset: 0=today, -1=yesterday, +1=tomorrow, ...)
 TodayCalendarInfo getLocalToday(int hijriOffset = 0);
+TodayCalendarInfo getLocalDateWithOffset(int dayOffset, int hijriOffset = 0);
 
 // Persian display helpers
 std::wstring toPersianDigits(const std::wstring& input);

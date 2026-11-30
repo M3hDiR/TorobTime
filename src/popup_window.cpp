@@ -367,6 +367,21 @@ void drawCheckBoxIcon(ID2D1RenderTarget* rt, ID2D1Brush* accentBrush, ID2D1Brush
     }
 }
 
+void drawChevronIcon(ID2D1RenderTarget* rt, ID2D1Brush* brush, float cx, float cy, float size, bool pointRight) {
+    float dx = pointRight ? size * 0.34f : -size * 0.34f;
+    float dy = size * 0.48f;
+    rt->DrawLine(
+        D2D1::Point2F(cx - dx, cy - dy),
+        D2D1::Point2F(cx + dx, cy),
+        brush, 1.55f
+    );
+    rt->DrawLine(
+        D2D1::Point2F(cx + dx, cy),
+        D2D1::Point2F(cx - dx, cy + dy),
+        brush, 1.55f
+    );
+}
+
 void drawRefreshIcon(ID2D1RenderTarget* rt, ID2D1Brush* brush, float cx, float cy, float r) {
     ID2D1Factory* factory = nullptr;
     rt->GetFactory(&factory);
@@ -589,13 +604,15 @@ void PopupWindow::setCallbacks(
     std::function<void()> onToggleStartup,
     std::function<void()> onRefresh,
     std::function<void(POINT screenPt)> onSelectCity,
-    std::function<void(PopupTab)> onTabChanged
+    std::function<void(PopupTab)> onTabChanged,
+    std::function<void(int dayDelta)> onDayNavigate
 ) {
     m_onToggleTheme = std::move(onToggleTheme);
     m_onToggleStartup = std::move(onToggleStartup);
     m_onRefresh = std::move(onRefresh);
     m_onSelectCity = std::move(onSelectCity);
     m_onTabChanged = std::move(onTabChanged);
+    m_onDayNavigate = std::move(onDayNavigate);
 }
 
 void PopupWindow::setActiveTab(PopupTab tab) {
@@ -608,7 +625,7 @@ void PopupWindow::setActiveTab(PopupTab tab) {
     }
 }
 
-void PopupWindow::setState(const DayViewData& data, const WeatherViewData& weather, bool isDark, bool startupEnabled) {
+void PopupWindow::setState(const DayViewData& data, const WeatherViewData& weather, bool isDark, bool startupEnabled, bool showHijri) {
     bool dayChanged = (m_data.info.jalali.day != data.info.jalali.day ||
                        m_data.info.jalali.month != data.info.jalali.month ||
                        m_data.events.size() != data.events.size());
@@ -616,6 +633,7 @@ void PopupWindow::setState(const DayViewData& data, const WeatherViewData& weath
     m_weather = weather;
     m_isDark = isDark;
     m_startupEnabled = startupEnabled;
+    m_showHijri = showHijri;
     if (dayChanged) {
         m_scrollY = 0.0f;
     }
@@ -667,9 +685,10 @@ void PopupWindow::computeLayout(float dpiScale) {
     );
 
     if (m_activeTab == PopupTab::Calendar) {
-        const float headerHeight = 142.0f;
-        L.divider1Y = L.cardY + headerHeight;
-        L.bodyTopY = L.divider1Y + 13.0f;
+        // Variable-height Events section on TOP (so changing days grows/shrinks upward)
+        // and fixed-height Date + Yesterday/Today/Tomorrow section on BOTTOM (buttons stay locked in place!).
+        const float topBarHeight = 52.0f;
+        L.bodyTopY = L.cardY + topBarHeight;
 
         const float bulletCol = 15.0f;
         const float textMaxW = L.cardWidth - padX * 2.0f - bulletCol;
@@ -685,8 +704,13 @@ void PopupWindow::computeLayout(float dpiScale) {
             }
         } else if (m_data.syncState == SyncState::Syncing) {
             items.push_back({ L"در حال دریافت مناسبت‌ها از time.ir...", false });
+        } else if (m_data.isOutsideSyncedMonth) {
+            items.push_back({ L"مناسبت‌ها فقط برای ماه جاری همگام‌سازی شده‌اند.", false });
         } else if (m_data.hasSyncedDataForToday) {
-            items.push_back({ L"مناسبتی برای امروز ثبت نشده است.", false });
+            items.push_back({
+                m_data.dayOffset == 0 ? L"مناسبتی برای امروز ثبت نشده است." : L"مناسبتی برای این روز ثبت نشده است.",
+                false
+            });
         } else {
             items.push_back({ L"مناسبت‌ها در دسترس نیست (اتصال اینترنت بررسی شود).", false });
         }
@@ -718,7 +742,38 @@ void PopupWindow::computeLayout(float dpiScale) {
         }
 
         L.bodyContentHeight = contentH;
-        L.bodyViewHeight = std::clamp(contentH, 44.0f, 210.0f);
+        L.bodyViewHeight = std::clamp(contentH, 42.0f, 200.0f);
+
+        L.divider1Y = L.bodyTopY + L.bodyViewHeight + 13.0f;
+        L.calInfoTopY = L.divider1Y + 10.0f;
+
+        // Fixed-height bottom calendar date info + Yesterday/Today/Tomorrow navigation strip
+        const float calInfoHeight = m_showHijri ? 162.0f : 136.0f;
+        float navY = L.calInfoTopY + (m_showHijri ? 126.0f : 100.0f);
+        float navH = 27.0f;
+        float sideBtnW = 76.0f;
+        L.prevDayBtnRect = D2D1::RectF(
+            L.cardX + L.cardWidth - padX - sideBtnW + 4.0f,
+            navY,
+            L.cardX + L.cardWidth - padX + 4.0f,
+            navY + navH
+        );
+        L.nextDayBtnRect = D2D1::RectF(
+            L.cardX + padX - 4.0f,
+            navY,
+            L.cardX + padX - 4.0f + sideBtnW,
+            navY + navH
+        );
+        float centerX = L.cardX + L.cardWidth * 0.5f;
+        float todayW = 104.0f;
+        L.todayBtnRect = D2D1::RectF(
+            centerX - todayW * 0.5f,
+            navY,
+            centerX + todayW * 0.5f,
+            navY + navH
+        );
+
+        L.divider2Y = L.calInfoTopY + calInfoHeight;
     } else {
         // Weather tab: Current weather hero + 8-day forecast (today through next week)
         const float headerHeight = 132.0f;
@@ -733,12 +788,12 @@ void PopupWindow::computeLayout(float dpiScale) {
             L.bodyContentHeight = 64.0f;
             L.bodyViewHeight = 64.0f;
         }
+        L.divider2Y = L.bodyTopY + L.bodyViewHeight + 10.0f;
     }
 
     float maxScroll = std::max(0.0f, L.bodyContentHeight - L.bodyViewHeight);
     m_scrollY = std::clamp(m_scrollY, 0.0f, maxScroll);
 
-    L.divider2Y = L.bodyTopY + L.bodyViewHeight + (m_activeTab == PopupTab::Weather ? 10.0f : 13.0f);
     L.footerTopY = L.divider2Y;
     L.footerHeight = 48.0f;
 
@@ -885,6 +940,9 @@ void PopupWindow::renderCalendarBody(ID2D1RenderTarget* rt, bool isDark) {
     ID2D1SolidColorBrush* mutedBrush = nullptr;
     ID2D1SolidColorBrush* accentBrush = nullptr;
     ID2D1SolidColorBrush* holidayBrush = nullptr;
+    ID2D1SolidColorBrush* hoverBrush = nullptr;
+    ID2D1SolidColorBrush* pillBgBrush = nullptr;
+    ID2D1SolidColorBrush* pillBorderBrush = nullptr;
     ID2D1SolidColorBrush* thumbBrush = nullptr;
 
     rt->CreateSolidColorBrush(pal.textPrimary, &primaryBrush);
@@ -892,56 +950,21 @@ void PopupWindow::renderCalendarBody(ID2D1RenderTarget* rt, bool isDark) {
     rt->CreateSolidColorBrush(pal.textMuted, &mutedBrush);
     rt->CreateSolidColorBrush(pal.accent, &accentBrush);
     rt->CreateSolidColorBrush(pal.holiday, &holidayBrush);
+    rt->CreateSolidColorBrush(pal.btnHoverBg, &hoverBrush);
+    rt->CreateSolidColorBrush(pal.pillActiveBg, &pillBgBrush);
+    rt->CreateSolidColorBrush(pal.pillActiveBorder, &pillBorderBrush);
     rt->CreateSolidColorBrush(pal.scrollThumb, &thumbBrush);
 
     const TodayCalendarInfo& info = m_data.info;
 
-    // Weekday title (top right)
-    std::wstring weekday = Calendar::getPersianWeekday(info.dayOfWeek);
-    if (m_fmtWeekday && primaryBrush) {
-        D2D1_RECT_F rcDay = D2D1::RectF(L.tabPillRect.right + 8.0f, L.cardY + 14.0f, cardRight - padX, L.cardY + 46.0f);
-        rt->DrawTextW(weekday.c_str(), static_cast<UINT32>(weekday.size()), m_fmtWeekday, rcDay, primaryBrush);
+    // 1. TOP SECTION: Subtle "مناسبت‌ها" heading (top right, aligned with tab switcher) + Events list
+    if (m_fmtDate && mutedBrush) {
+        const wchar_t* evHdr = (m_data.dayOffset == 0) ? L"مناسبت‌های امروز" : L"مناسبت‌های روز";
+        D2D1_RECT_F rcEvHdr = D2D1::RectF(L.tabPillRect.right + 8.0f, L.cardY + 17.0f, cardRight - padX, L.cardY + 43.0f);
+        rt->DrawTextW(evHdr, static_cast<UINT32>(wcslen(evHdr)), m_fmtDate, rcEvHdr, mutedBrush);
     }
 
-    struct CalRow {
-        std::wstring dateStr;
-        std::wstring monthStr;
-    };
-    const CalRow rows[3] = {
-        { Calendar::formatYMD(info.jalali),    Calendar::getJalaliMonthName(info.jalali.month) },
-        { Calendar::formatYMD(info.gregorian), Calendar::getGregorianMonthNameFa(info.gregorian.month) },
-        { Calendar::formatYMD(info.hijri),     Calendar::getHijriMonthNameFa(info.hijri.month) }
-    };
-
-    const float rowStartY = L.cardY + 51.0f;
-    const float rowStepY = 27.0f;
-    const float dateColRight = cardRight - padX;
-    const float dateColLeft = dateColRight - 102.0f;
-    const float monthColRight = dateColLeft - 10.0f;
-    const float monthColLeft = cardLeft + 104.0f;
-
-    for (int i = 0; i < 3; ++i) {
-        float ry = rowStartY + i * rowStepY;
-        D2D1_RECT_F rcDate = D2D1::RectF(dateColLeft, ry, dateColRight, ry + 24.0f);
-        D2D1_RECT_F rcMonth = D2D1::RectF(monthColLeft, ry, monthColRight, ry + 24.0f);
-        if (m_fmtDate && primaryBrush) {
-            rt->DrawTextW(rows[i].dateStr.c_str(), static_cast<UINT32>(rows[i].dateStr.size()), m_fmtDate, rcDate, primaryBrush);
-        }
-        if (m_fmtMonth && primaryBrush) {
-            rt->DrawTextW(rows[i].monthStr.c_str(), static_cast<UINT32>(rows[i].monthStr.size()), m_fmtMonth, rcMonth, primaryBrush);
-        }
-    }
-
-    // Huge Persian Day Number on the left side
-    std::wstring bigDayStr = Calendar::toPersianInt(info.jalali.day);
-    IDWriteTextFormat* bigFmt = (info.jalali.day >= 10) ? m_fmtBigDaySmall : m_fmtBigDay;
-    ID2D1Brush* bigDayBrush = info.isHoliday ? holidayBrush : accentBrush;
-    if (bigFmt && bigDayBrush) {
-        D2D1_RECT_F rcBig = D2D1::RectF(cardLeft + 18.0f, L.cardY + 48.0f, cardLeft + 106.0f, L.cardY + 132.0f);
-        rt->DrawTextW(bigDayStr.c_str(), static_cast<UINT32>(bigDayStr.size()), bigFmt, rcBig, bigDayBrush);
-    }
-
-    // Events list (clipped + scrollable)
+    // Events list (clipped + scrollable, grows/shrinks upward)
     D2D1_RECT_F clipRc = D2D1::RectF(
         cardLeft + 12.0f,
         L.bodyTopY - 2.0f,
@@ -991,11 +1014,120 @@ void PopupWindow::renderCalendarBody(ID2D1RenderTarget* rt, bool isDark) {
         );
     }
 
+    // 2. BOTTOM FIXED SECTION (anchored above Footer so date & navigation buttons never jump!)
+    const float infoTop = L.calInfoTopY;
+
+    std::wstring weekday = Calendar::getPersianWeekday(info.dayOfWeek);
+    if (m_data.dayOffset == -1) {
+        weekday += L" · دیروز";
+    } else if (m_data.dayOffset == 1) {
+        weekday += L" · فردا";
+    } else if (m_data.dayOffset > 1) {
+        weekday += L" · " + Calendar::toPersianInt(m_data.dayOffset) + L" روز بعد";
+    } else if (m_data.dayOffset < -1) {
+        weekday += L" · " + Calendar::toPersianInt(-m_data.dayOffset) + L" روز پیش";
+    }
+    if (m_fmtWeekday && primaryBrush) {
+        D2D1_RECT_F rcDay = D2D1::RectF(cardLeft + padX, infoTop + 2.0f, cardRight - padX, infoTop + 34.0f);
+        rt->DrawTextW(weekday.c_str(), static_cast<UINT32>(weekday.size()), m_fmtWeekday, rcDay, primaryBrush);
+    }
+
+    struct CalRow {
+        std::wstring dateStr;
+        std::wstring monthStr;
+    };
+    const CalRow rows[3] = {
+        { Calendar::formatYMD(info.jalali),    Calendar::getJalaliMonthName(info.jalali.month) },
+        { Calendar::formatYMD(info.gregorian), Calendar::getGregorianMonthNameFa(info.gregorian.month) },
+        { Calendar::formatYMD(info.hijri),     Calendar::getHijriMonthNameFa(info.hijri.month) }
+    };
+
+    const float rowStartY = infoTop + 39.0f;
+    const float rowStepY = 27.0f;
+    const float dateColRight = cardRight - padX;
+    const float dateColLeft = dateColRight - 102.0f;
+    const float monthColRight = dateColLeft - 10.0f;
+    const float monthColLeft = cardLeft + 104.0f;
+
+    const int rowCount = m_showHijri ? 3 : 2;
+    for (int i = 0; i < rowCount; ++i) {
+        float ry = rowStartY + i * rowStepY;
+        D2D1_RECT_F rcDate = D2D1::RectF(dateColLeft, ry, dateColRight, ry + 24.0f);
+        D2D1_RECT_F rcMonth = D2D1::RectF(monthColLeft, ry, monthColRight, ry + 24.0f);
+        if (m_fmtDate && primaryBrush) {
+            rt->DrawTextW(rows[i].dateStr.c_str(), static_cast<UINT32>(rows[i].dateStr.size()), m_fmtDate, rcDate, primaryBrush);
+        }
+        if (m_fmtMonth && primaryBrush) {
+            rt->DrawTextW(rows[i].monthStr.c_str(), static_cast<UINT32>(rows[i].monthStr.size()), m_fmtMonth, rcMonth, primaryBrush);
+        }
+    }
+
+    // Huge Persian Day Number on the left side (centered alongside 2 or 3 date rows)
+    std::wstring bigDayStr = Calendar::toPersianInt(info.jalali.day);
+    IDWriteTextFormat* bigFmt = (info.jalali.day >= 10) ? m_fmtBigDaySmall : m_fmtBigDay;
+    ID2D1Brush* bigDayBrush = info.isHoliday ? holidayBrush : accentBrush;
+    if (bigFmt && bigDayBrush) {
+        float bigBottom = m_showHijri ? (infoTop + 118.0f) : (infoTop + 94.0f);
+        D2D1_RECT_F rcBig = D2D1::RectF(cardLeft + 18.0f, infoTop + 32.0f, cardLeft + 106.0f, bigBottom);
+        rt->DrawTextW(bigDayStr.c_str(), static_cast<UINT32>(bigDayStr.size()), bigFmt, rcBig, bigDayBrush);
+    }
+
+    // Day Navigation Strip: [ ‹ فردا ]   ( بازگشت به امروز )   [ دیروز › ]
+    if (m_hovered == HitTarget::PrevDayButton && hoverBrush) {
+        rt->FillRoundedRectangle(D2D1::RoundedRect(L.prevDayBtnRect, 8.0f, 8.0f), hoverBrush);
+    }
+    {
+        ID2D1Brush* b = (m_hovered == HitTarget::PrevDayButton) ? accentBrush : secondaryBrush;
+        float cy = (L.prevDayBtnRect.top + L.prevDayBtnRect.bottom) * 0.5f;
+        if (b) {
+            drawChevronIcon(rt, b, L.prevDayBtnRect.right - 11.0f, cy, 8.5f, true);
+            std::wstring lbl = (m_data.dayOffset == 0) ? L"دیروز" : L"روز قبل";
+            if (m_fmtTab) {
+                D2D1_RECT_F rc = D2D1::RectF(L.prevDayBtnRect.left + 4.0f, L.prevDayBtnRect.top, L.prevDayBtnRect.right - 17.0f, L.prevDayBtnRect.bottom);
+                rt->DrawTextW(lbl.c_str(), static_cast<UINT32>(lbl.size()), m_fmtTab, rc, b);
+            }
+        }
+    }
+
+    if (m_hovered == HitTarget::NextDayButton && hoverBrush) {
+        rt->FillRoundedRectangle(D2D1::RoundedRect(L.nextDayBtnRect, 8.0f, 8.0f), hoverBrush);
+    }
+    {
+        ID2D1Brush* b = (m_hovered == HitTarget::NextDayButton) ? accentBrush : secondaryBrush;
+        float cy = (L.nextDayBtnRect.top + L.nextDayBtnRect.bottom) * 0.5f;
+        if (b) {
+            drawChevronIcon(rt, b, L.nextDayBtnRect.left + 11.0f, cy, 8.5f, false);
+            std::wstring lbl = (m_data.dayOffset == 0) ? L"فردا" : L"روز بعد";
+            if (m_fmtTab) {
+                D2D1_RECT_F rc = D2D1::RectF(L.nextDayBtnRect.left + 17.0f, L.nextDayBtnRect.top, L.nextDayBtnRect.right - 4.0f, L.nextDayBtnRect.bottom);
+                rt->DrawTextW(lbl.c_str(), static_cast<UINT32>(lbl.size()), m_fmtTab, rc, b);
+            }
+        }
+    }
+
+    if (m_data.dayOffset != 0) {
+        if (m_hovered == HitTarget::TodayButton && hoverBrush) {
+            rt->FillRoundedRectangle(D2D1::RoundedRect(L.todayBtnRect, 8.0f, 8.0f), hoverBrush);
+        } else if (pillBgBrush) {
+            rt->FillRoundedRectangle(D2D1::RoundedRect(L.todayBtnRect, 8.0f, 8.0f), pillBgBrush);
+        }
+        if (pillBorderBrush) {
+            rt->DrawRoundedRectangle(D2D1::RoundedRect(L.todayBtnRect, 8.0f, 8.0f), pillBorderBrush, 0.9f);
+        }
+        if (m_fmtTab && accentBrush) {
+            const wchar_t* lbl = L"بازگشت به امروز";
+            rt->DrawTextW(lbl, static_cast<UINT32>(wcslen(lbl)), m_fmtTab, L.todayBtnRect, accentBrush);
+        }
+    }
+
     safeRelease(primaryBrush);
     safeRelease(secondaryBrush);
     safeRelease(mutedBrush);
     safeRelease(accentBrush);
     safeRelease(holidayBrush);
+    safeRelease(hoverBrush);
+    safeRelease(pillBgBrush);
+    safeRelease(pillBorderBrush);
     safeRelease(thumbBrush);
 }
 
@@ -1478,6 +1610,13 @@ bool PopupWindow::isCursorInside(POINT screenPt) const {
 PopupWindow::HitTarget PopupWindow::hitTest(float dipX, float dipY) const {
     if (pointInRectF(dipX, dipY, m_layout.tabCalRect))     return HitTarget::TabCalendar;
     if (pointInRectF(dipX, dipY, m_layout.tabWeatherRect)) return HitTarget::TabWeather;
+    if (m_activeTab == PopupTab::Calendar) {
+        if (pointInRectF(dipX, dipY, m_layout.prevDayBtnRect)) return HitTarget::PrevDayButton;
+        if (pointInRectF(dipX, dipY, m_layout.nextDayBtnRect)) return HitTarget::NextDayButton;
+        if (m_data.dayOffset != 0 && pointInRectF(dipX, dipY, m_layout.todayBtnRect)) {
+            return HitTarget::TodayButton;
+        }
+    }
     if (m_activeTab == PopupTab::Weather && pointInRectF(dipX, dipY, m_layout.cityBtnRect)) {
         return HitTarget::CityButton;
     }
@@ -1552,6 +1691,12 @@ LRESULT PopupWindow::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             } else if (hit == HitTarget::TabWeather) {
                 setActiveTab(PopupTab::Weather);
                 if (m_onTabChanged) m_onTabChanged(PopupTab::Weather);
+            } else if (hit == HitTarget::PrevDayButton && m_onDayNavigate) {
+                m_onDayNavigate(-1);
+            } else if (hit == HitTarget::NextDayButton && m_onDayNavigate) {
+                m_onDayNavigate(+1);
+            } else if (hit == HitTarget::TodayButton && m_onDayNavigate) {
+                m_onDayNavigate(0);
             } else if (hit == HitTarget::CityButton && m_onSelectCity) {
                 POINT pt{
                     m_winPos.x + static_cast<int>(m_layout.cityBtnRect.right * m_dpiScale),

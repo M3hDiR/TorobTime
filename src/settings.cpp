@@ -7,6 +7,7 @@ namespace Settings {
 static const wchar_t* kAppRegPath     = L"Software\\TorobTime";
 static const wchar_t* kThemeValueName = L"ThemeMode";
 static const wchar_t* kCityValueName  = L"CityIndex";
+static const wchar_t* kHijriValueName = L"ShowHijri";
 static const wchar_t* kRunRegPath     = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 static const wchar_t* kRunValueName   = L"TorobTime";
 
@@ -101,6 +102,31 @@ bool setStartupEnabled(bool enable) {
     }
     RegCloseKey(hKey);
     return res == ERROR_SUCCESS;
+}
+
+bool loadShowHijri() {
+    HKEY hKey = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kAppRegPath, 0, KEY_READ, &hKey) != ERROR_SUCCESS) {
+        return false; // Hidden by default
+    }
+    DWORD val = 0;
+    DWORD size = sizeof(val);
+    DWORD type = 0;
+    LONG res = RegQueryValueExW(hKey, kHijriValueName, nullptr, &type, reinterpret_cast<LPBYTE>(&val), &size);
+    RegCloseKey(hKey);
+    if (res == ERROR_SUCCESS && type == REG_DWORD) {
+        return val != 0;
+    }
+    return false;
+}
+
+void saveShowHijri(bool show) {
+    HKEY hKey = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, kAppRegPath, 0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr) == ERROR_SUCCESS) {
+        DWORD val = show ? 1 : 0;
+        RegSetValueExW(hKey, kHijriValueName, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&val), sizeof(val));
+        RegCloseKey(hKey);
+    }
 }
 
 int loadCityIndex() {

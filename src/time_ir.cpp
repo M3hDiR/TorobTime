@@ -794,7 +794,12 @@ void TimeIrService::requestSync(bool force) {
 }
 
 DayViewData TimeIrService::getTodayData() {
+    return getDateData(0);
+}
+
+DayViewData TimeIrService::getDateData(int dayOffset) {
     DayViewData view;
+    view.dayOffset = dayOffset;
     int hijriOffset = 0;
     MonthSnapshot snap;
     SyncState st = SyncState::Idle;
@@ -808,36 +813,39 @@ DayViewData TimeIrService::getTodayData() {
         }
     }
 
-    view.info = Calendar::getLocalToday(hijriOffset);
+    view.info = Calendar::getLocalDateWithOffset(dayOffset, hijriOffset);
     view.syncState = st;
 
-    if (snap.valid &&
-        snap.jalaliYear == view.info.jalali.year &&
-        snap.jalaliMonth == view.info.jalali.month) {
-        view.hasSyncedDataForToday = true;
+    if (snap.valid) {
+        if (snap.jalaliYear == view.info.jalali.year &&
+            snap.jalaliMonth == view.info.jalali.month) {
+            view.hasSyncedDataForToday = true;
 
-        // Apply exact day metadata from time.ir (exact Iranian Hijri + official holiday flag)
-        for (const auto& dm : snap.days) {
-            if (dm.jalaliDay == view.info.jalali.day) {
-                if (dm.hasHijri) {
-                    view.info.hijri = dm.hijri;
+            // Apply exact day metadata from time.ir (exact Iranian Hijri + official holiday flag)
+            for (const auto& dm : snap.days) {
+                if (dm.jalaliDay == view.info.jalali.day) {
+                    if (dm.hasHijri) {
+                        view.info.hijri = dm.hijri;
+                    }
+                    view.info.isHoliday = dm.isHoliday;
+                    if (dm.isWeekend) view.info.isWeekend = true;
+                    break;
                 }
-                view.info.isHoliday = dm.isHoliday;
-                if (dm.isWeekend) view.info.isWeekend = true;
-                break;
             }
-        }
 
-        // Collect all events for today
-        for (const auto& ev : snap.events) {
-            if (ev.jalaliYear == view.info.jalali.year &&
-                ev.jalaliMonth == view.info.jalali.month &&
-                ev.jalaliDay == view.info.jalali.day) {
-                if (ev.isHoliday) {
-                    view.info.isHoliday = true;
+            // Collect all events for the requested day
+            for (const auto& ev : snap.events) {
+                if (ev.jalaliYear == view.info.jalali.year &&
+                    ev.jalaliMonth == view.info.jalali.month &&
+                    ev.jalaliDay == view.info.jalali.day) {
+                    if (ev.isHoliday) {
+                        view.info.isHoliday = true;
+                    }
+                    view.events.push_back(ev);
                 }
-                view.events.push_back(ev);
             }
+        } else {
+            view.isOutsideSyncedMonth = true;
         }
     }
 
