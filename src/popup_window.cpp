@@ -27,7 +27,11 @@ struct ThemePalette {
     D2D1_COLOR_F btnHoverBg;
     D2D1_COLOR_F pillActiveBg;
     D2D1_COLOR_F pillActiveBorder;
-    D2D1_COLOR_F scrollTrack;
+    D2D1_COLOR_F tabTrackBg;
+    D2D1_COLOR_F tabActiveBg;
+    D2D1_COLOR_F tabActiveBorder;
+    D2D1_COLOR_F todayRowBg;
+    D2D1_COLOR_F rangeTrackBg;
     D2D1_COLOR_F scrollThumb;
     float shadowOpacity;
 };
@@ -38,40 +42,46 @@ D2D1_COLOR_F rgb(uint8_t r, uint8_t g, uint8_t b, float a = 1.0f) {
 
 ThemePalette getPalette(bool isDark) {
     if (!isDark) {
-        // Warm cream card faithfully matching the user's attached design
         return ThemePalette{
-            rgb(250, 248, 242),      // cardBg (#FAF8F2)
-            rgb(228, 223, 212),      // cardBorder (#E4DFD4)
-            rgb(233, 229, 220),      // divider (#E9E5DC)
-            rgb(44,  41,  36),       // textPrimary (#2C2924)
-            rgb(74,  70,  63),       // textSecondary (#4A463F)
-            rgb(138, 132, 122),      // textMuted (#8A847A)
-            rgb(176, 124, 74),       // accent (#B07C4A warm bronze)
-            rgb(196, 69,  58),       // holiday (#C4453A)
-            rgb(239, 234, 223),      // btnHoverBg
-            rgb(242, 232, 220),      // pillActiveBg
-            rgb(209, 174, 138),      // pillActiveBorder
-            rgb(235, 231, 222, 0.7f),// scrollTrack
-            rgb(186, 175, 160, 0.9f),// scrollThumb
-            0.16f                    // shadowOpacity
+            rgb(250, 248, 242),       // cardBg (#FAF8F2)
+            rgb(228, 223, 212),       // cardBorder
+            rgb(233, 229, 220),       // divider
+            rgb(44,  41,  36),        // textPrimary
+            rgb(74,  70,  63),        // textSecondary
+            rgb(138, 132, 122),       // textMuted
+            rgb(176, 124, 74),        // accent (#B07C4A)
+            rgb(196, 69,  58),        // holiday
+            rgb(239, 234, 223),       // btnHoverBg
+            rgb(242, 232, 220),       // pillActiveBg
+            rgb(209, 174, 138),       // pillActiveBorder
+            rgb(238, 234, 225),       // tabTrackBg
+            rgb(252, 250, 246),       // tabActiveBg
+            rgb(220, 214, 202),       // tabActiveBorder
+            rgb(243, 238, 229),       // todayRowBg
+            rgb(229, 224, 214),       // rangeTrackBg
+            rgb(186, 175, 160, 0.9f), // scrollThumb
+            0.16f
         };
     } else {
-        // Harmonious warm dark theme
         return ThemePalette{
-            rgb(31,  30,  28),       // cardBg (#1F1E1C)
-            rgb(56,  53,  48),       // cardBorder (#383530)
-            rgb(51,  48,  44),       // divider (#33302C)
-            rgb(242, 239, 233),      // textPrimary (#F2EFE9)
-            rgb(206, 200, 190),      // textSecondary (#CEC8BE)
-            rgb(142, 136, 126),      // textMuted (#8E887E)
-            rgb(212, 161, 110),      // accent (#D4A16E warm gold-bronze)
-            rgb(232, 113, 102),      // holiday (#E87166)
-            rgb(47,  45,  41),       // btnHoverBg
-            rgb(54,  44,  33),       // pillActiveBg
-            rgb(138, 104, 68),       // pillActiveBorder
-            rgb(45,  43,  39, 0.8f), // scrollTrack
-            rgb(108, 100, 90, 0.9f), // scrollThumb
-            0.34f                    // shadowOpacity
+            rgb(31,  30,  28),        // cardBg (#1F1E1C)
+            rgb(56,  53,  48),        // cardBorder
+            rgb(51,  48,  44),        // divider
+            rgb(242, 239, 233),       // textPrimary
+            rgb(206, 200, 190),       // textSecondary
+            rgb(142, 136, 126),       // textMuted
+            rgb(212, 161, 110),       // accent (#D4A16E)
+            rgb(232, 113, 102),       // holiday
+            rgb(47,  45,  41),        // btnHoverBg
+            rgb(54,  44,  33),        // pillActiveBg
+            rgb(138, 104, 68),        // pillActiveBorder
+            rgb(43,  41,  37),        // tabTrackBg
+            rgb(62,  58,  52),        // tabActiveBg
+            rgb(84,  78,  70),        // tabActiveBorder
+            rgb(40,  38,  34),        // todayRowBg
+            rgb(58,  55,  50),        // rangeTrackBg
+            rgb(108, 100, 90, 0.9f),  // scrollThumb
+            0.34f
         };
     }
 }
@@ -88,7 +98,14 @@ bool pointInRectF(float x, float y, const D2D1_RECT_F& r) {
     return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 }
 
-// Builds a unified rounded-rectangle + speech-bubble pointer path
+std::wstring formatTempFa(double tempC) {
+    int rounded = static_cast<int>(std::lround(tempC));
+    if (rounded < 0) {
+        return L"\u200E-" + Calendar::toPersianInt(-rounded) + L"°\u200E";
+    }
+    return L"\u200E" + Calendar::toPersianInt(rounded) + L"°\u200E";
+}
+
 ID2D1PathGeometry* createBubbleGeometry(
     ID2D1Factory* factory,
     float x, float y, float w, float h, float r,
@@ -109,14 +126,12 @@ ID2D1PathGeometry* createBubbleGeometry(
     float bottom = y + h;
     float halfPW = pointerW * 0.5f;
 
-    // Clamp pointer base cleanly inside rounded corners
     float minTip = left + r + halfPW + 6.0f;
     float maxTip = right - r - halfPW - 6.0f;
     float tipX = std::clamp(pointerTipX, minTip, maxTip);
 
     sink->BeginFigure(D2D1::Point2F(left + r, top), D2D1_FIGURE_BEGIN_FILLED);
 
-    // Top edge
     if (pointerOnTop) {
         sink->AddLine(D2D1::Point2F(tipX - halfPW, top));
         sink->AddLine(D2D1::Point2F(tipX, top - pointerH));
@@ -128,14 +143,12 @@ ID2D1PathGeometry* createBubbleGeometry(
         D2D1::SizeF(r, r), 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL
     ));
 
-    // Right edge
     sink->AddLine(D2D1::Point2F(right, bottom - r));
     sink->AddArc(D2D1::ArcSegment(
         D2D1::Point2F(right - r, bottom),
         D2D1::SizeF(r, r), 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL
     ));
 
-    // Bottom edge
     if (!pointerOnTop) {
         sink->AddLine(D2D1::Point2F(tipX + halfPW, bottom));
         sink->AddLine(D2D1::Point2F(tipX, bottom + pointerH));
@@ -147,7 +160,6 @@ ID2D1PathGeometry* createBubbleGeometry(
         D2D1::SizeF(r, r), 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL
     ));
 
-    // Left edge
     sink->AddLine(D2D1::Point2F(left, top + r));
     sink->AddArc(D2D1::ArcSegment(
         D2D1::Point2F(left + r, top),
@@ -160,9 +172,7 @@ ID2D1PathGeometry* createBubbleGeometry(
     return geo;
 }
 
-// Vector icons drawn cleanly with Direct2D
 void drawMoonIcon(ID2D1RenderTarget* rt, ID2D1Brush* brush, float cx, float cy, float radius) {
-    // Simple crisp crescent moon via two arcs
     ID2D1Factory* factory = nullptr;
     rt->GetFactory(&factory);
     if (!factory) return;
@@ -187,10 +197,10 @@ void drawMoonIcon(ID2D1RenderTarget* rt, ID2D1Brush* brush, float cx, float cy, 
     factory->Release();
 }
 
-void drawSunIcon(ID2D1RenderTarget* rt, ID2D1Brush* brush, float cx, float cy, float radius) {
-    float coreR = radius * 0.45f;
+void drawSunIcon(ID2D1RenderTarget* rt, ID2D1Brush* brush, float cx, float cy, float radius, float rayStroke = 1.4f) {
+    float coreR = radius * 0.48f;
     rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), coreR, coreR), brush);
-    float innerR = radius * 0.70f;
+    float innerR = radius * 0.72f;
     float outerR = radius * 1.02f;
     for (int i = 0; i < 8; ++i) {
         float ang = i * 3.14159265f / 4.0f;
@@ -199,9 +209,134 @@ void drawSunIcon(ID2D1RenderTarget* rt, ID2D1Brush* brush, float cx, float cy, f
         rt->DrawLine(
             D2D1::Point2F(cx + cs * innerR, cy + sn * innerR),
             D2D1::Point2F(cx + cs * outerR, cy + sn * outerR),
-            brush, 1.4f
+            brush, rayStroke
         );
     }
+}
+
+void drawCloudShape(ID2D1RenderTarget* rt, ID2D1Brush* brush, float cx, float cy, float s) {
+    // Cozy balanced cloud composed of 3 circles + rounded base
+    rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx - s * 0.26f, cy + s * 0.06f), s * 0.23f, s * 0.23f), brush);
+    rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx + s * 0.27f, cy + s * 0.09f), s * 0.20f, s * 0.20f), brush);
+    rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx - s * 0.01f, cy - s * 0.07f), s * 0.28f, s * 0.27f), brush);
+    rt->FillRoundedRectangle(
+        D2D1::RoundedRect(D2D1::RectF(cx - s * 0.36f, cy + s * 0.05f, cx + s * 0.36f, cy + s * 0.29f), s * 0.12f, s * 0.12f),
+        brush
+    );
+}
+
+void drawWeatherIcon(ID2D1RenderTarget* rt, WeatherIconKind kind, float cx, float cy, float size, bool isDark) {
+    ID2D1SolidColorBrush* sunBrush = nullptr;
+    ID2D1SolidColorBrush* moonBrush = nullptr;
+    ID2D1SolidColorBrush* cloudBrush = nullptr;
+    ID2D1SolidColorBrush* cloudBackBrush = nullptr;
+    ID2D1SolidColorBrush* rainBrush = nullptr;
+    ID2D1SolidColorBrush* snowBrush = nullptr;
+    ID2D1SolidColorBrush* boltBrush = nullptr;
+    ID2D1SolidColorBrush* fogBrush = nullptr;
+
+    rt->CreateSolidColorBrush(isDark ? rgb(245, 190, 78)  : rgb(232, 162, 42),  &sunBrush);
+    rt->CreateSolidColorBrush(isDark ? rgb(216, 184, 118) : rgb(176, 134, 72),  &moonBrush);
+    rt->CreateSolidColorBrush(isDark ? rgb(198, 206, 216) : rgb(156, 166, 178), &cloudBrush);
+    rt->CreateSolidColorBrush(isDark ? rgb(146, 155, 166) : rgb(186, 195, 206), &cloudBackBrush);
+    rt->CreateSolidColorBrush(isDark ? rgb(104, 178, 248) : rgb(62,  140, 218), &rainBrush);
+    rt->CreateSolidColorBrush(isDark ? rgb(174, 218, 255) : rgb(102, 174, 232), &snowBrush);
+    rt->CreateSolidColorBrush(isDark ? rgb(252, 206, 74)  : rgb(232, 168, 26),  &boltBrush);
+    rt->CreateSolidColorBrush(isDark ? rgb(164, 172, 182) : rgb(148, 156, 166), &fogBrush);
+
+    float stroke = std::max(1.25f, size * 0.062f);
+
+    switch (kind) {
+        case WeatherIconKind::Sun:
+            if (sunBrush) drawSunIcon(rt, sunBrush, cx, cy, size * 0.42f, stroke);
+            break;
+
+        case WeatherIconKind::Moon:
+            if (moonBrush) drawMoonIcon(rt, moonBrush, cx, cy, size * 0.36f);
+            break;
+
+        case WeatherIconKind::PartlyCloudyDay:
+            if (sunBrush) drawSunIcon(rt, sunBrush, cx + size * 0.16f, cy - size * 0.14f, size * 0.28f, stroke * 0.85f);
+            if (cloudBrush) drawCloudShape(rt, cloudBrush, cx - size * 0.05f, cy + size * 0.10f, size * 0.86f);
+            break;
+
+        case WeatherIconKind::PartlyCloudyNight:
+            if (moonBrush) drawMoonIcon(rt, moonBrush, cx + size * 0.17f, cy - size * 0.14f, size * 0.24f);
+            if (cloudBrush) drawCloudShape(rt, cloudBrush, cx - size * 0.05f, cy + size * 0.10f, size * 0.86f);
+            break;
+
+        case WeatherIconKind::Cloudy:
+            if (cloudBackBrush) drawCloudShape(rt, cloudBackBrush, cx + size * 0.12f, cy - size * 0.09f, size * 0.72f);
+            if (cloudBrush) drawCloudShape(rt, cloudBrush, cx - size * 0.05f, cy + size * 0.08f, size * 0.88f);
+            break;
+
+        case WeatherIconKind::Fog:
+            if (cloudBrush) drawCloudShape(rt, cloudBrush, cx, cy - size * 0.09f, size * 0.80f);
+            if (fogBrush) {
+                float y1 = cy + size * 0.24f;
+                float y2 = cy + size * 0.37f;
+                rt->DrawLine(D2D1::Point2F(cx - size * 0.32f, y1), D2D1::Point2F(cx + size * 0.32f, y1), fogBrush, stroke);
+                rt->DrawLine(D2D1::Point2F(cx - size * 0.22f, y2), D2D1::Point2F(cx + size * 0.24f, y2), fogBrush, stroke);
+            }
+            break;
+
+        case WeatherIconKind::Drizzle:
+            if (cloudBrush) drawCloudShape(rt, cloudBrush, cx, cy - size * 0.10f, size * 0.84f);
+            if (rainBrush) {
+                float r = std::max(1.2f, size * 0.048f);
+                rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx - size * 0.18f, cy + size * 0.27f), r, r * 1.3f), rainBrush);
+                rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx + size * 0.02f, cy + size * 0.33f), r, r * 1.3f), rainBrush);
+                rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx + size * 0.20f, cy + size * 0.27f), r, r * 1.3f), rainBrush);
+            }
+            break;
+
+        case WeatherIconKind::Rain:
+            if (cloudBrush) drawCloudShape(rt, cloudBrush, cx, cy - size * 0.12f, size * 0.86f);
+            if (rainBrush) {
+                float xs[3] = { -0.20f, 0.0f, 0.20f };
+                float ys[3] = { 0.22f, 0.26f, 0.22f };
+                for (int i = 0; i < 3; ++i) {
+                    float x0 = cx + size * xs[i];
+                    float y0 = cy + size * ys[i];
+                    rt->DrawLine(D2D1::Point2F(x0, y0), D2D1::Point2F(x0 - size * 0.07f, y0 + size * 0.18f), rainBrush, stroke);
+                }
+            }
+            break;
+
+        case WeatherIconKind::Snow:
+            if (cloudBrush) drawCloudShape(rt, cloudBrush, cx, cy - size * 0.12f, size * 0.84f);
+            if (snowBrush) {
+                float r = std::max(1.4f, size * 0.055f);
+                rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx - size * 0.20f, cy + size * 0.26f), r, r), snowBrush);
+                rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx,                 cy + size * 0.34f), r, r), snowBrush);
+                rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx + size * 0.20f, cy + size * 0.26f), r, r), snowBrush);
+            }
+            break;
+
+        case WeatherIconKind::Storm:
+            if (cloudBrush) drawCloudShape(rt, cloudBrush, cx, cy - size * 0.13f, size * 0.86f);
+            if (boltBrush) {
+                float bx = cx;
+                float by = cy + size * 0.12f;
+                rt->DrawLine(D2D1::Point2F(bx + size * 0.05f, by), D2D1::Point2F(bx - size * 0.07f, by + size * 0.15f), boltBrush, stroke * 1.15f);
+                rt->DrawLine(D2D1::Point2F(bx - size * 0.07f, by + size * 0.15f), D2D1::Point2F(bx + size * 0.04f, by + size * 0.15f), boltBrush, stroke * 1.15f);
+                rt->DrawLine(D2D1::Point2F(bx + size * 0.04f, by + size * 0.15f), D2D1::Point2F(bx - size * 0.06f, by + size * 0.32f), boltBrush, stroke * 1.15f);
+            }
+            if (rainBrush) {
+                rt->DrawLine(D2D1::Point2F(cx - size * 0.23f, cy + size * 0.22f), D2D1::Point2F(cx - size * 0.29f, cy + size * 0.36f), rainBrush, stroke * 0.9f);
+                rt->DrawLine(D2D1::Point2F(cx + size * 0.23f, cy + size * 0.22f), D2D1::Point2F(cx + size * 0.17f, cy + size * 0.36f), rainBrush, stroke * 0.9f);
+            }
+            break;
+    }
+
+    safeRelease(sunBrush);
+    safeRelease(moonBrush);
+    safeRelease(cloudBrush);
+    safeRelease(cloudBackBrush);
+    safeRelease(rainBrush);
+    safeRelease(snowBrush);
+    safeRelease(boltBrush);
+    safeRelease(fogBrush);
 }
 
 void drawCheckBoxIcon(ID2D1RenderTarget* rt, ID2D1Brush* accentBrush, ID2D1Brush* mutedBrush, float cx, float cy, float size, bool checked) {
@@ -212,7 +347,6 @@ void drawCheckBoxIcon(ID2D1RenderTarget* rt, ID2D1Brush* accentBrush, ID2D1Brush
     );
     if (checked) {
         rt->FillRoundedRectangle(rr, accentBrush);
-        // White/card checkmark inside
         ID2D1SolidColorBrush* chkBrush = nullptr;
         rt->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.96f), &chkBrush);
         if (chkBrush) {
@@ -252,8 +386,6 @@ void drawRefreshIcon(ID2D1RenderTarget* rt, ID2D1Brush* brush, float cx, float c
             sink->Close();
             sink->Release();
             rt->DrawGeometry(geo, brush, 1.45f);
-
-            // Small arrowhead at pStart
             rt->DrawLine(pStart, D2D1::Point2F(pStart.x - 3.6f, pStart.y - 0.5f), brush, 1.45f);
             rt->DrawLine(pStart, D2D1::Point2F(pStart.x + 0.4f, pStart.y - 3.6f), brush, 1.45f);
         }
@@ -358,6 +490,11 @@ void PopupWindow::releaseGraphics() {
     safeRelease(m_fmtBigDaySmall);
     safeRelease(m_fmtEvent);
     safeRelease(m_fmtFooter);
+    safeRelease(m_fmtTab);
+    safeRelease(m_fmtBigTemp);
+    safeRelease(m_fmtSmall);
+    safeRelease(m_fmtSmallBold);
+    safeRelease(m_fmtSmallCenter);
     safeRelease(m_dcTarget);
     safeRelease(m_dwriteFactory);
     safeRelease(m_d2dFactory);
@@ -398,6 +535,11 @@ void PopupWindow::recreateTextFormats() {
     safeRelease(m_fmtBigDaySmall);
     safeRelease(m_fmtEvent);
     safeRelease(m_fmtFooter);
+    safeRelease(m_fmtTab);
+    safeRelease(m_fmtBigTemp);
+    safeRelease(m_fmtSmall);
+    safeRelease(m_fmtSmallBold);
+    safeRelease(m_fmtSmallCenter);
 
     auto makeFmt = [&](float size, DWRITE_FONT_WEIGHT weight, DWRITE_TEXT_ALIGNMENT align, bool rtl) -> IDWriteTextFormat* {
         IDWriteTextFormat* fmt = nullptr;
@@ -414,7 +556,7 @@ void PopupWindow::recreateTextFormats() {
         return fmt;
     };
 
-    m_fmtWeekday     = makeFmt(19.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, true);
+    m_fmtWeekday     = makeFmt(18.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, true);
     m_fmtDate        = makeFmt(14.5f, DWRITE_FONT_WEIGHT_MEDIUM,    DWRITE_TEXT_ALIGNMENT_LEADING, true);
     m_fmtMonth       = makeFmt(14.5f, DWRITE_FONT_WEIGHT_NORMAL,    DWRITE_TEXT_ALIGNMENT_LEADING, true);
     m_fmtBigDay      = makeFmt(54.0f, DWRITE_FONT_WEIGHT_BOLD,      DWRITE_TEXT_ALIGNMENT_CENTER,  true);
@@ -427,7 +569,12 @@ void PopupWindow::recreateTextFormats() {
         m_fmtEvent->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_PROPORTIONAL, 1.38f, 0.80f);
     }
 
-    m_fmtFooter = makeFmt(12.2f, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_CENTER, true);
+    m_fmtFooter      = makeFmt(12.2f, DWRITE_FONT_WEIGHT_MEDIUM,    DWRITE_TEXT_ALIGNMENT_CENTER,  true);
+    m_fmtTab         = makeFmt(11.6f, DWRITE_FONT_WEIGHT_MEDIUM,    DWRITE_TEXT_ALIGNMENT_CENTER,  true);
+    m_fmtBigTemp     = makeFmt(38.0f, DWRITE_FONT_WEIGHT_BOLD,      DWRITE_TEXT_ALIGNMENT_LEADING, true);
+    m_fmtSmall       = makeFmt(11.8f, DWRITE_FONT_WEIGHT_NORMAL,    DWRITE_TEXT_ALIGNMENT_LEADING, true);
+    m_fmtSmallBold   = makeFmt(12.2f, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, true);
+    m_fmtSmallCenter = makeFmt(11.8f, DWRITE_FONT_WEIGHT_MEDIUM,    DWRITE_TEXT_ALIGNMENT_CENTER,  true);
 }
 
 void PopupWindow::clearMeasuredEvents() {
@@ -440,18 +587,33 @@ void PopupWindow::clearMeasuredEvents() {
 void PopupWindow::setCallbacks(
     std::function<void()> onToggleTheme,
     std::function<void()> onToggleStartup,
-    std::function<void()> onRefresh
+    std::function<void()> onRefresh,
+    std::function<void(POINT screenPt)> onSelectCity,
+    std::function<void(PopupTab)> onTabChanged
 ) {
     m_onToggleTheme = std::move(onToggleTheme);
     m_onToggleStartup = std::move(onToggleStartup);
     m_onRefresh = std::move(onRefresh);
+    m_onSelectCity = std::move(onSelectCity);
+    m_onTabChanged = std::move(onTabChanged);
 }
 
-void PopupWindow::setState(const DayViewData& data, bool isDark, bool startupEnabled) {
+void PopupWindow::setActiveTab(PopupTab tab) {
+    if (m_activeTab == tab) return;
+    m_activeTab = tab;
+    m_scrollY = 0.0f;
+    if (m_visible && m_hwnd) {
+        updatePositionFromAnchor();
+        redrawAndPresent(static_cast<BYTE>(std::clamp(m_alpha, 0.0f, 1.0f) * 255.0f));
+    }
+}
+
+void PopupWindow::setState(const DayViewData& data, const WeatherViewData& weather, bool isDark, bool startupEnabled) {
     bool dayChanged = (m_data.info.jalali.day != data.info.jalali.day ||
                        m_data.info.jalali.month != data.info.jalali.month ||
                        m_data.events.size() != data.events.size());
     m_data = data;
+    m_weather = weather;
     m_isDark = isDark;
     m_startupEnabled = startupEnabled;
     if (dayChanged) {
@@ -469,7 +631,7 @@ void PopupWindow::computeLayout(float dpiScale) {
     clearMeasuredEvents();
 
     LayoutMetrics& L = m_layout;
-    L.cardWidth = 356.0f;
+    L.cardWidth = 362.0f;
     L.shadowLeft = 14.0f;
     L.shadowRight = 14.0f;
     L.shadowTop = L.pointerOnTop ? 18.0f : 12.0f;
@@ -480,68 +642,103 @@ void PopupWindow::computeLayout(float dpiScale) {
     L.cardX = L.shadowLeft;
     L.cardY = L.shadowTop + (L.pointerOnTop ? L.pointerHeight : 0.0f);
 
-    // Header section height (matches screenshot proportions)
-    const float headerHeight = 142.0f;
-    L.divider1Y = L.cardY + headerHeight;
-    L.eventsTopY = L.divider1Y + 13.0f;
-
-    // Measure events (or placeholder message)
     const float padX = 22.0f;
-    const float bulletCol = 15.0f;
-    const float textMaxW = L.cardWidth - padX * 2.0f - bulletCol;
 
-    std::vector<std::pair<std::wstring, bool>> items;
-    if (!m_data.events.empty()) {
-        for (const auto& ev : m_data.events) {
-            std::wstring text = ev.title;
-            if (ev.isHoliday && text.find(L"تعطیل") == std::wstring::npos) {
-                text += L" (تعطیل رسمی)";
+    // Top-left segmented switcher pill: [ تقویم | آب‌وهوا ]
+    float pillW = 132.0f;
+    float pillH = 26.0f;
+    L.tabPillRect = D2D1::RectF(
+        L.cardX + padX - 2.0f,
+        L.cardY + 17.0f,
+        L.cardX + padX - 2.0f + pillW,
+        L.cardY + 17.0f + pillH
+    );
+    float midX = (L.tabPillRect.left + L.tabPillRect.right) * 0.5f;
+    // Right half = Calendar (RTL first), Left half = Weather (RTL second)
+    L.tabCalRect = D2D1::RectF(midX, L.tabPillRect.top, L.tabPillRect.right, L.tabPillRect.bottom);
+    L.tabWeatherRect = D2D1::RectF(L.tabPillRect.left, L.tabPillRect.top, midX, L.tabPillRect.bottom);
+
+    // City selector button (active only in Weather tab, top-right)
+    L.cityBtnRect = D2D1::RectF(
+        L.cardX + L.cardWidth - padX - 118.0f,
+        L.cardY + 15.0f,
+        L.cardX + L.cardWidth - padX + 4.0f,
+        L.cardY + 45.0f
+    );
+
+    if (m_activeTab == PopupTab::Calendar) {
+        const float headerHeight = 142.0f;
+        L.divider1Y = L.cardY + headerHeight;
+        L.bodyTopY = L.divider1Y + 13.0f;
+
+        const float bulletCol = 15.0f;
+        const float textMaxW = L.cardWidth - padX * 2.0f - bulletCol;
+
+        std::vector<std::pair<std::wstring, bool>> items;
+        if (!m_data.events.empty()) {
+            for (const auto& ev : m_data.events) {
+                std::wstring text = ev.title;
+                if (ev.isHoliday && text.find(L"تعطیل") == std::wstring::npos) {
+                    text += L" (تعطیل رسمی)";
+                }
+                items.push_back({ text, ev.isHoliday });
             }
-            items.push_back({ text, ev.isHoliday });
+        } else if (m_data.syncState == SyncState::Syncing) {
+            items.push_back({ L"در حال دریافت مناسبت‌ها از time.ir...", false });
+        } else if (m_data.hasSyncedDataForToday) {
+            items.push_back({ L"مناسبتی برای امروز ثبت نشده است.", false });
+        } else {
+            items.push_back({ L"مناسبت‌ها در دسترس نیست (اتصال اینترنت بررسی شود).", false });
         }
-    } else if (m_data.syncState == SyncState::Syncing) {
-        items.push_back({ L"در حال دریافت مناسبت‌ها از time.ir...", false });
-    } else if (m_data.hasSyncedDataForToday) {
-        items.push_back({ L"مناسبتی برای امروز ثبت نشده است.", false });
+
+        float contentH = 0.0f;
+        const float itemGap = 5.0f;
+        for (size_t i = 0; i < items.size(); ++i) {
+            IDWriteTextLayout* tl = nullptr;
+            if (m_dwriteFactory && m_fmtEvent) {
+                m_dwriteFactory->CreateTextLayout(
+                    items[i].first.c_str(),
+                    static_cast<UINT32>(items[i].first.size()),
+                    m_fmtEvent,
+                    textMaxW,
+                    1000.0f,
+                    &tl
+                );
+            }
+            float h = 22.0f;
+            if (tl) {
+                DWRITE_TEXT_METRICS tm{};
+                if (SUCCEEDED(tl->GetMetrics(&tm))) {
+                    h = std::ceil(tm.height) + 2.0f;
+                }
+            }
+            m_measuredEvents.push_back({ tl, h, items[i].second });
+            contentH += h;
+            if (i + 1 < items.size()) contentH += itemGap;
+        }
+
+        L.bodyContentHeight = contentH;
+        L.bodyViewHeight = std::clamp(contentH, 44.0f, 210.0f);
     } else {
-        items.push_back({ L"مناسبت‌ها در دسترس نیست (اتصال اینترنت بررسی شود).", false });
+        // Weather tab: Current weather hero + 8-day forecast (today through next week)
+        const float headerHeight = 132.0f;
+        L.divider1Y = L.cardY + headerHeight;
+        L.bodyTopY = L.divider1Y + 10.0f;
+
+        if (m_weather.valid && !m_weather.daily.empty()) {
+            size_t rows = std::min<size_t>(m_weather.daily.size(), 8);
+            L.bodyContentHeight = rows * 28.0f;
+            L.bodyViewHeight = L.bodyContentHeight;
+        } else {
+            L.bodyContentHeight = 64.0f;
+            L.bodyViewHeight = 64.0f;
+        }
     }
 
-    float contentH = 0.0f;
-    const float itemGap = 5.0f;
-    for (size_t i = 0; i < items.size(); ++i) {
-        IDWriteTextLayout* tl = nullptr;
-        if (m_dwriteFactory && m_fmtEvent) {
-            m_dwriteFactory->CreateTextLayout(
-                items[i].first.c_str(),
-                static_cast<UINT32>(items[i].first.size()),
-                m_fmtEvent,
-                textMaxW,
-                1000.0f,
-                &tl
-            );
-        }
-        float h = 22.0f;
-        if (tl) {
-            DWRITE_TEXT_METRICS tm{};
-            if (SUCCEEDED(tl->GetMetrics(&tm))) {
-                h = std::ceil(tm.height) + 2.0f;
-            }
-        }
-        m_measuredEvents.push_back({ tl, h, items[i].second });
-        contentH += h;
-        if (i + 1 < items.size()) contentH += itemGap;
-    }
-
-    L.eventsContentHeight = contentH;
-    const float minEventsH = 44.0f;
-    const float maxEventsH = 210.0f;
-    L.eventsViewHeight = std::clamp(contentH, minEventsH, maxEventsH);
-
-    float maxScroll = std::max(0.0f, L.eventsContentHeight - L.eventsViewHeight);
+    float maxScroll = std::max(0.0f, L.bodyContentHeight - L.bodyViewHeight);
     m_scrollY = std::clamp(m_scrollY, 0.0f, maxScroll);
 
-    L.divider2Y = L.eventsTopY + L.eventsViewHeight + 13.0f;
+    L.divider2Y = L.bodyTopY + L.bodyViewHeight + (m_activeTab == PopupTab::Weather ? 10.0f : 13.0f);
     L.footerTopY = L.divider2Y;
     L.footerHeight = 48.0f;
 
@@ -549,11 +746,10 @@ void PopupWindow::computeLayout(float dpiScale) {
     L.totalWidth = L.shadowLeft + L.cardWidth + L.shadowRight;
     L.totalHeight = L.shadowTop + L.cardHeight + L.pointerHeight + L.shadowBottom;
 
-    // Interactive footer button hit boxes
+    // Interactive footer buttons
     float btnH = 28.0f;
     float btnY = L.footerTopY + (L.footerHeight - btnH) * 0.5f;
 
-    // Right side (RTL start): Theme toggle button ("تم تاریک" / "تم روشن")
     float themeW = 94.0f;
     L.themeBtnRect = D2D1::RectF(
         L.cardX + L.cardWidth - padX - themeW + 6.0f,
@@ -562,7 +758,6 @@ void PopupWindow::computeLayout(float dpiScale) {
         btnY + btnH
     );
 
-    // Left side (RTL end): Startup toggle button ("شروع با ویندوز")
     float startupW = 122.0f;
     L.startupBtnRect = D2D1::RectF(
         L.cardX + padX - 6.0f,
@@ -571,7 +766,6 @@ void PopupWindow::computeLayout(float dpiScale) {
         btnY + btnH
     );
 
-    // Subtle refresh icon button beside startup button
     float refSize = 28.0f;
     L.refreshBtnRect = D2D1::RectF(
         L.startupBtnRect.right + 6.0f,
@@ -594,7 +788,6 @@ void PopupWindow::updatePositionFromAnchor() {
     GetMonitorInfoW(hMon, &mi);
     RECT mon = mi.rcMonitor;
 
-    // Detect if taskbar is at top of monitor
     m_layout.pointerOnTop = (m_anchorRect.top < (mon.top + mon.bottom) / 2);
 
     computeLayout(scale);
@@ -605,13 +798,10 @@ void PopupWindow::updatePositionFromAnchor() {
     int pxShadowL = static_cast<int>(std::round(m_layout.shadowLeft * scale));
     int pxShadowT = static_cast<int>(std::round(m_layout.shadowTop * scale));
     int pxShadowB = static_cast<int>(std::round(m_layout.shadowBottom * scale));
-    int pxPtrH    = static_cast<int>(std::round(m_layout.pointerHeight * scale));
 
-    // Align card cleanly near the right edge of the clock (matching screenshot!)
     int margin = static_cast<int>(std::round(10.0f * scale));
     int cardLeftPx = m_anchorRect.right - pxCardW + static_cast<int>(std::round(4.0f * scale));
 
-    // Clamp inside monitor horizontal bounds
     if (cardLeftPx + pxCardW > mon.right - margin) {
         cardLeftPx = mon.right - margin - pxCardW;
     }
@@ -624,20 +814,16 @@ void PopupWindow::updatePositionFromAnchor() {
 
     int gapPx = static_cast<int>(std::round(3.0f * scale));
     if (!m_layout.pointerOnTop) {
-        // Taskbar at bottom: pointer tip sits cleanly just above the taskbar clock
         int tipY = m_anchorRect.top - gapPx;
         winY = tipY - (pxTotalH - pxShadowB);
     } else {
-        // Taskbar at top: pointer tip sits cleanly just below the taskbar clock
         int tipY = m_anchorRect.bottom + gapPx;
         winY = tipY - pxShadowT;
     }
 
-    // Clamp vertically inside monitor
     if (winY < mon.top) winY = mon.top;
     if (winY + pxTotalH > mon.bottom) winY = mon.bottom - pxTotalH;
 
-    // Position the speech-bubble pointer horizontally directly over the center of the clock!
     float tipDipX = (anchorCenter.x - cardLeftPx) / scale;
     m_layout.pointerOffsetX = std::clamp(tipDipX, 34.0f, m_layout.cardWidth - 34.0f);
 
@@ -669,7 +855,7 @@ bool PopupWindow::ensureSurface(int pxWidth, int pxHeight) {
     BITMAPINFO bmi{};
     bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     bmi.bmiHeader.biWidth = pxWidth;
-    bmi.bmiHeader.biHeight = -pxHeight; // top-down DIB
+    bmi.bmiHeader.biHeight = -pxHeight;
     bmi.bmiHeader.biPlanes = 1;
     bmi.bmiHeader.biBitCount = 32;
     bmi.bmiHeader.biCompression = BI_RGB;
@@ -687,85 +873,36 @@ bool PopupWindow::ensureSurface(int pxWidth, int pxHeight) {
     return true;
 }
 
-void PopupWindow::renderCard(ID2D1RenderTarget* rt, float dpiScale) {
-    const ThemePalette pal = getPalette(m_isDark);
+void PopupWindow::renderCalendarBody(ID2D1RenderTarget* rt, bool isDark) {
+    const ThemePalette pal = getPalette(isDark);
     const LayoutMetrics& L = m_layout;
+    const float padX = 22.0f;
+    const float cardLeft = L.cardX;
+    const float cardRight = L.cardX + L.cardWidth;
 
-    rt->SetTransform(D2D1::Matrix3x2F::Scale(dpiScale, dpiScale));
-    rt->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-    rt->Clear(D2D1::ColorF(0, 0, 0, 0));
-
-    // Create unified bubble geometry
-    ID2D1PathGeometry* bubbleGeo = createBubbleGeometry(
-        m_d2dFactory,
-        L.cardX, L.cardY, L.cardWidth, L.cardHeight, 16.0f,
-        L.pointerOnTop, L.cardX + L.pointerOffsetX, L.pointerWidth, L.pointerHeight
-    );
-    if (!bubbleGeo) return;
-
-    // 1. Soft multi-ring drop shadow
-    struct ShadowStep { float dy; float strokeW; float alphaMul; };
-    const ShadowStep shadows[] = {
-        { 4.5f, 11.0f, 0.14f },
-        { 3.5f, 8.0f,  0.18f },
-        { 2.5f, 5.5f,  0.22f },
-        { 1.5f, 3.2f,  0.28f },
-        { 0.8f, 1.5f,  0.34f }
-    };
-    for (const auto& s : shadows) {
-        ID2D1SolidColorBrush* sb = nullptr;
-        if (SUCCEEDED(rt->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f, pal.shadowOpacity * s.alphaMul), &sb)) && sb) {
-            rt->SetTransform(D2D1::Matrix3x2F::Translation(0.0f, s.dy) * D2D1::Matrix3x2F::Scale(dpiScale, dpiScale));
-            rt->DrawGeometry(bubbleGeo, sb, s.strokeW);
-            sb->Release();
-        }
-    }
-    rt->SetTransform(D2D1::Matrix3x2F::Scale(dpiScale, dpiScale));
-
-    // 2. Fill card & draw crisp 1px border
-    ID2D1SolidColorBrush* bgBrush = nullptr;
-    ID2D1SolidColorBrush* borderBrush = nullptr;
-    ID2D1SolidColorBrush* divBrush = nullptr;
     ID2D1SolidColorBrush* primaryBrush = nullptr;
     ID2D1SolidColorBrush* secondaryBrush = nullptr;
     ID2D1SolidColorBrush* mutedBrush = nullptr;
     ID2D1SolidColorBrush* accentBrush = nullptr;
     ID2D1SolidColorBrush* holidayBrush = nullptr;
-    ID2D1SolidColorBrush* hoverBrush = nullptr;
-    ID2D1SolidColorBrush* pillBgBrush = nullptr;
-    ID2D1SolidColorBrush* pillBorderBrush = nullptr;
+    ID2D1SolidColorBrush* thumbBrush = nullptr;
 
-    rt->CreateSolidColorBrush(pal.cardBg, &bgBrush);
-    rt->CreateSolidColorBrush(pal.cardBorder, &borderBrush);
-    rt->CreateSolidColorBrush(pal.divider, &divBrush);
     rt->CreateSolidColorBrush(pal.textPrimary, &primaryBrush);
     rt->CreateSolidColorBrush(pal.textSecondary, &secondaryBrush);
     rt->CreateSolidColorBrush(pal.textMuted, &mutedBrush);
     rt->CreateSolidColorBrush(pal.accent, &accentBrush);
     rt->CreateSolidColorBrush(pal.holiday, &holidayBrush);
-    rt->CreateSolidColorBrush(pal.btnHoverBg, &hoverBrush);
-    rt->CreateSolidColorBrush(pal.pillActiveBg, &pillBgBrush);
-    rt->CreateSolidColorBrush(pal.pillActiveBorder, &pillBorderBrush);
+    rt->CreateSolidColorBrush(pal.scrollThumb, &thumbBrush);
 
-    if (bgBrush) rt->FillGeometry(bubbleGeo, bgBrush);
-    if (borderBrush) rt->DrawGeometry(bubbleGeo, borderBrush, 1.0f);
-
-    const float padX = 22.0f;
-    const float cardLeft = L.cardX;
-    const float cardRight = L.cardX + L.cardWidth;
-
-    // 3. TOP SECTION: Weekday + 3 Date rows + Big Day Number
     const TodayCalendarInfo& info = m_data.info;
 
     // Weekday title (top right)
     std::wstring weekday = Calendar::getPersianWeekday(info.dayOfWeek);
     if (m_fmtWeekday && primaryBrush) {
-        D2D1_RECT_F rcDay = D2D1::RectF(cardLeft + padX, L.cardY + 14.0f, cardRight - padX, L.cardY + 46.0f);
+        D2D1_RECT_F rcDay = D2D1::RectF(L.tabPillRect.right + 8.0f, L.cardY + 14.0f, cardRight - padX, L.cardY + 46.0f);
         rt->DrawTextW(weekday.c_str(), static_cast<UINT32>(weekday.size()), m_fmtWeekday, rcDay, primaryBrush);
     }
 
-    // 3 calendar rows: Shamsi, Gregorian, Hijri
     struct CalRow {
         std::wstring dateStr;
         std::wstring monthStr;
@@ -800,38 +937,27 @@ void PopupWindow::renderCard(ID2D1RenderTarget* rt, float dpiScale) {
     IDWriteTextFormat* bigFmt = (info.jalali.day >= 10) ? m_fmtBigDaySmall : m_fmtBigDay;
     ID2D1Brush* bigDayBrush = info.isHoliday ? holidayBrush : accentBrush;
     if (bigFmt && bigDayBrush) {
-        D2D1_RECT_F rcBig = D2D1::RectF(cardLeft + 18.0f, L.cardY + 42.0f, cardLeft + 106.0f, L.cardY + 132.0f);
+        D2D1_RECT_F rcBig = D2D1::RectF(cardLeft + 18.0f, L.cardY + 48.0f, cardLeft + 106.0f, L.cardY + 132.0f);
         rt->DrawTextW(bigDayStr.c_str(), static_cast<UINT32>(bigDayStr.size()), bigFmt, rcBig, bigDayBrush);
     }
 
-    // 4. Divider #1
-    if (divBrush) {
-        rt->DrawLine(
-            D2D1::Point2F(cardLeft + padX, L.divider1Y),
-            D2D1::Point2F(cardRight - padX, L.divider1Y),
-            divBrush, 1.0f
-        );
-    }
-
-    // 5. MIDDLE SECTION: Events list (clipped + scrollable)
+    // Events list (clipped + scrollable)
     D2D1_RECT_F clipRc = D2D1::RectF(
         cardLeft + 12.0f,
-        L.eventsTopY - 2.0f,
+        L.bodyTopY - 2.0f,
         cardRight - 12.0f,
-        L.eventsTopY + L.eventsViewHeight + 2.0f
+        L.bodyTopY + L.bodyViewHeight + 2.0f
     );
     rt->PushAxisAlignedClip(clipRc, D2D1_ANTIALIAS_MODE_ALIASED);
 
-    const float bulletCol = 15.0f;
     const float textX = cardLeft + padX;
-    float curY = L.eventsTopY - m_scrollY;
+    float curY = L.bodyTopY - m_scrollY;
     const bool hasRealEvents = !m_data.events.empty();
 
     for (size_t i = 0; i < m_measuredEvents.size(); ++i) {
         const auto& me = m_measuredEvents[i];
-        if (curY + me.height >= L.eventsTopY - 6.0f && curY <= L.eventsTopY + L.eventsViewHeight + 6.0f) {
+        if (curY + me.height >= L.bodyTopY - 6.0f && curY <= L.bodyTopY + L.bodyViewHeight + 6.0f) {
             if (hasRealEvents) {
-                // Crisp bullet circle on the right side
                 ID2D1Brush* dotBrush = me.isHoliday ? holidayBrush : secondaryBrush;
                 if (dotBrush) {
                     rt->FillEllipse(
@@ -852,23 +978,310 @@ void PopupWindow::renderCard(ID2D1RenderTarget* rt, float dpiScale) {
 
     rt->PopAxisAlignedClip();
 
-    // Slim scrollbar if events overflow viewport
-    if (L.eventsContentHeight > L.eventsViewHeight + 1.0f) {
+    if (L.bodyContentHeight > L.bodyViewHeight + 1.0f && thumbBrush) {
         float trackX = cardLeft + 9.0f;
-        float trackTop = L.eventsTopY + 2.0f;
-        float trackH = L.eventsViewHeight - 4.0f;
-        float thumbH = std::max(24.0f, trackH * (L.eventsViewHeight / L.eventsContentHeight));
-        float maxScroll = L.eventsContentHeight - L.eventsViewHeight;
+        float trackTop = L.bodyTopY + 2.0f;
+        float trackH = L.bodyViewHeight - 4.0f;
+        float thumbH = std::max(24.0f, trackH * (L.bodyViewHeight / L.bodyContentHeight));
+        float maxScroll = L.bodyContentHeight - L.bodyViewHeight;
         float thumbTop = trackTop + (trackH - thumbH) * (m_scrollY / maxScroll);
+        rt->FillRoundedRectangle(
+            D2D1::RoundedRect(D2D1::RectF(trackX, thumbTop, trackX + 3.5f, thumbTop + thumbH), 1.8f, 1.8f),
+            thumbBrush
+        );
+    }
 
-        ID2D1SolidColorBrush* thumbBrush = nullptr;
-        if (SUCCEEDED(rt->CreateSolidColorBrush(pal.scrollThumb, &thumbBrush)) && thumbBrush) {
-            rt->FillRoundedRectangle(
-                D2D1::RoundedRect(D2D1::RectF(trackX, thumbTop, trackX + 3.5f, thumbTop + thumbH), 1.8f, 1.8f),
-                thumbBrush
-            );
-            thumbBrush->Release();
+    safeRelease(primaryBrush);
+    safeRelease(secondaryBrush);
+    safeRelease(mutedBrush);
+    safeRelease(accentBrush);
+    safeRelease(holidayBrush);
+    safeRelease(thumbBrush);
+}
+
+void PopupWindow::renderWeatherBody(ID2D1RenderTarget* rt, bool isDark) {
+    const ThemePalette pal = getPalette(isDark);
+    const LayoutMetrics& L = m_layout;
+    const float padX = 22.0f;
+    const float cardLeft = L.cardX;
+    const float cardRight = L.cardX + L.cardWidth;
+
+    ID2D1SolidColorBrush* primaryBrush = nullptr;
+    ID2D1SolidColorBrush* secondaryBrush = nullptr;
+    ID2D1SolidColorBrush* mutedBrush = nullptr;
+    ID2D1SolidColorBrush* accentBrush = nullptr;
+    ID2D1SolidColorBrush* hoverBrush = nullptr;
+    ID2D1SolidColorBrush* todayRowBrush = nullptr;
+    ID2D1SolidColorBrush* rangeTrackBrush = nullptr;
+
+    rt->CreateSolidColorBrush(pal.textPrimary, &primaryBrush);
+    rt->CreateSolidColorBrush(pal.textSecondary, &secondaryBrush);
+    rt->CreateSolidColorBrush(pal.textMuted, &mutedBrush);
+    rt->CreateSolidColorBrush(pal.accent, &accentBrush);
+    rt->CreateSolidColorBrush(pal.btnHoverBg, &hoverBrush);
+    rt->CreateSolidColorBrush(pal.todayRowBg, &todayRowBrush);
+    rt->CreateSolidColorBrush(pal.rangeTrackBg, &rangeTrackBrush);
+
+    // Clickable City Selector (top right)
+    if (m_hovered == HitTarget::CityButton && hoverBrush) {
+        rt->FillRoundedRectangle(D2D1::RoundedRect(L.cityBtnRect, 8.0f, 8.0f), hoverBrush);
+    }
+    std::wstring cityLabel = (m_weather.cityNameFa.empty() ? L"تهران" : m_weather.cityNameFa) + L" ▾";
+    if (m_fmtWeekday && primaryBrush) {
+        D2D1_RECT_F rcCity = D2D1::RectF(L.cityBtnRect.left + 4.0f, L.cityBtnRect.top, L.cityBtnRect.right - 4.0f, L.cityBtnRect.bottom);
+        rt->DrawTextW(cityLabel.c_str(), static_cast<UINT32>(cityLabel.size()), m_fmtWeekday, rcCity, primaryBrush);
+    }
+
+    if (!m_weather.valid || m_weather.daily.empty()) {
+        std::wstring msg = (m_weather.syncState == SyncState::Syncing)
+            ? L"در حال دریافت اطلاعات آب‌وهوا از Open-Meteo..."
+            : L"اطلاعات آب‌وهوا در دسترس نیست (اتصال اینترنت بررسی شود).";
+        if (m_fmtSmallCenter && mutedBrush) {
+            D2D1_RECT_F rcMsg = D2D1::RectF(cardLeft + padX, L.bodyTopY, cardRight - padX, L.bodyTopY + L.bodyViewHeight);
+            rt->DrawTextW(msg.c_str(), static_cast<UINT32>(msg.size()), m_fmtSmallCenter, rcMsg, mutedBrush);
         }
+        // Subtle placeholder icon in hero
+        drawWeatherIcon(rt, WeatherIconKind::PartlyCloudyDay, cardLeft + 62.0f, L.cardY + 88.0f, 48.0f, isDark);
+    } else {
+        // HERO: Current Temperature + Condition + Details + Large Vector Weather Icon
+        std::wstring tempStr = formatTempFa(m_weather.currentTemp);
+        if (m_fmtBigTemp && accentBrush) {
+            D2D1_RECT_F rcTemp = D2D1::RectF(cardRight - padX - 84.0f, L.cardY + 50.0f, cardRight - padX, L.cardY + 104.0f);
+            rt->DrawTextW(tempStr.c_str(), static_cast<UINT32>(tempStr.size()), m_fmtBigTemp, rcTemp, accentBrush);
+        }
+
+        std::wstring condStr = Weather::getConditionFa(m_weather.currentCode, m_weather.isDay);
+        if (m_fmtDate && primaryBrush) {
+            D2D1_RECT_F rcCond = D2D1::RectF(cardLeft + 94.0f, L.cardY + 54.0f, cardRight - padX - 86.0f, L.cardY + 78.0f);
+            rt->DrawTextW(condStr.c_str(), static_cast<UINT32>(condStr.size()), m_fmtDate, rcCond, primaryBrush);
+        }
+
+        // Apparent temp + Today min/max
+        std::wstring hiLo = L"حس دما " + formatTempFa(m_weather.apparentTemp) +
+                            L"  ·  رطوبت " + Calendar::toPersianInt(m_weather.humidity) + L"٪";
+        if (m_fmtSmall && secondaryBrush) {
+            D2D1_RECT_F rcSub1 = D2D1::RectF(cardLeft + 92.0f, L.cardY + 80.0f, cardRight - padX - 86.0f, L.cardY + 100.0f);
+            rt->DrawTextW(hiLo.c_str(), static_cast<UINT32>(hiLo.size()), m_fmtSmall, rcSub1, secondaryBrush);
+        }
+
+        int windInt = static_cast<int>(std::lround(m_weather.windSpeed));
+        std::wstring windLine = L"باد " + Calendar::toPersianInt(windInt) + L" کیلومتر/ساعت  ·  " +
+                                L"امروز " + formatTempFa(m_weather.daily[0].tempMax) + L" / " + formatTempFa(m_weather.daily[0].tempMin);
+        if (m_fmtSmall && mutedBrush) {
+            D2D1_RECT_F rcSub2 = D2D1::RectF(cardLeft + 92.0f, L.cardY + 102.0f, cardRight - padX, L.cardY + 122.0f);
+            rt->DrawTextW(windLine.c_str(), static_cast<UINT32>(windLine.size()), m_fmtSmall, rcSub2, mutedBrush);
+        }
+
+        // Large hero weather icon on the left
+        WeatherIconKind heroKind = Weather::classifyIcon(m_weather.currentCode, m_weather.isDay);
+        drawWeatherIcon(rt, heroKind, cardLeft + 54.0f, L.cardY + 86.0f, 52.0f, isDark);
+
+        // 8-DAY FORECAST LIST (Today through next week)
+        size_t rows = std::min<size_t>(m_weather.daily.size(), 8);
+        double weekMin = m_weather.daily[0].tempMin;
+        double weekMax = m_weather.daily[0].tempMax;
+        for (size_t i = 0; i < rows; ++i) {
+            weekMin = std::min(weekMin, m_weather.daily[i].tempMin);
+            weekMax = std::max(weekMax, m_weather.daily[i].tempMax);
+        }
+        double span = std::max(1.0, weekMax - weekMin);
+
+        const float rowH = 28.0f;
+        for (size_t i = 0; i < rows; ++i) {
+            const auto& item = m_weather.daily[i];
+            float ry = L.bodyTopY + i * rowH;
+
+            if (i == 0 && todayRowBrush) {
+                rt->FillRoundedRectangle(
+                    D2D1::RoundedRect(D2D1::RectF(cardLeft + 14.0f, ry + 1.0f, cardRight - 14.0f, ry + rowH - 1.0f), 7.0f, 7.0f),
+                    todayRowBrush
+                );
+            }
+
+            // Column 1 (Rightmost): Day label ("امروز" or Persian weekday)
+            std::wstring dayLabel = (i == 0) ? L"امروز" : Calendar::getPersianWeekday(item.dayOfWeek);
+            IDWriteTextFormat* dayFmt = (i == 0) ? m_fmtSmallBold : m_fmtSmall;
+            ID2D1Brush* dayBrush = (item.dayOfWeek == 5) ? accentBrush : primaryBrush;
+            D2D1_RECT_F rcDay = D2D1::RectF(cardRight - padX - 58.0f, ry, cardRight - padX, ry + rowH);
+            if (dayFmt && dayBrush) {
+                rt->DrawTextW(dayLabel.c_str(), static_cast<UINT32>(dayLabel.size()), dayFmt, rcDay, dayBrush);
+            }
+
+            // Column 2: Short Shamsi date (e.g., "۱۰ آذر")
+            std::wstring shortDate = Calendar::toPersianInt(item.jalali.day) + L" " + Calendar::getJalaliMonthName(item.jalali.month);
+            D2D1_RECT_F rcSDate = D2D1::RectF(rcDay.left - 54.0f, ry, rcDay.left - 4.0f, ry + rowH);
+            if (m_fmtSmall && mutedBrush) {
+                rt->DrawTextW(shortDate.c_str(), static_cast<UINT32>(shortDate.size()), m_fmtSmall, rcSDate, mutedBrush);
+            }
+
+            // Column 3: Crisp vector weather icon
+            float iconCx = rcSDate.left - 16.0f;
+            WeatherIconKind dayKind = Weather::classifyIcon(item.weatherCode, true);
+            drawWeatherIcon(rt, dayKind, iconCx, ry + rowH * 0.5f, 19.0f, isDark);
+
+            // Column 4: Short condition text ("بارانی", "آفتابی", ...)
+            std::wstring shortCond = Weather::getShortConditionFa(item.weatherCode, true);
+            D2D1_RECT_F rcCond = D2D1::RectF(iconCx - 76.0f, ry, iconCx - 14.0f, ry + rowH);
+            if (m_fmtSmall && secondaryBrush) {
+                rt->DrawTextW(shortCond.c_str(), static_cast<UINT32>(shortCond.size()), m_fmtSmall, rcCond, secondaryBrush);
+            }
+
+            // Column 5 (Leftmost): High temp + range pill + Low temp
+            // Layout left-to-right: [lowTemp 28px] [bar 36px] [highTemp 28px]
+            float leftStart = cardLeft + padX;
+            D2D1_RECT_F rcMin = D2D1::RectF(leftStart, ry, leftStart + 28.0f, ry + rowH);
+            float barLeft = rcMin.right + 3.0f;
+            float barWidth = 34.0f;
+            D2D1_RECT_F rcMax = D2D1::RectF(barLeft + barWidth + 3.0f, ry, barLeft + barWidth + 31.0f, ry + rowH);
+
+            std::wstring minStr = formatTempFa(item.tempMin);
+            std::wstring maxStr = formatTempFa(item.tempMax);
+            if (m_fmtSmallCenter && mutedBrush) {
+                rt->DrawTextW(minStr.c_str(), static_cast<UINT32>(minStr.size()), m_fmtSmallCenter, rcMin, mutedBrush);
+            }
+            if (m_fmtSmallCenter && primaryBrush) {
+                rt->DrawTextW(maxStr.c_str(), static_cast<UINT32>(maxStr.size()), m_fmtSmallCenter, rcMax, primaryBrush);
+            }
+
+            // Temperature span bar
+            float barY = ry + rowH * 0.5f - 2.0f;
+            if (rangeTrackBrush) {
+                rt->FillRoundedRectangle(
+                    D2D1::RoundedRect(D2D1::RectF(barLeft, barY, barLeft + barWidth, barY + 4.0f), 2.0f, 2.0f),
+                    rangeTrackBrush
+                );
+            }
+            if (accentBrush) {
+                float f0 = static_cast<float>((item.tempMin - weekMin) / span);
+                float f1 = static_cast<float>((item.tempMax - weekMin) / span);
+                float fillL = barLeft + f0 * barWidth;
+                float fillR = std::max(fillL + 5.0f, barLeft + f1 * barWidth);
+                fillR = std::min(fillR, barLeft + barWidth);
+                rt->FillRoundedRectangle(
+                    D2D1::RoundedRect(D2D1::RectF(fillL, barY, fillR, barY + 4.0f), 2.0f, 2.0f),
+                    accentBrush
+                );
+            }
+        }
+    }
+
+    safeRelease(primaryBrush);
+    safeRelease(secondaryBrush);
+    safeRelease(mutedBrush);
+    safeRelease(accentBrush);
+    safeRelease(hoverBrush);
+    safeRelease(todayRowBrush);
+    safeRelease(rangeTrackBrush);
+}
+
+void PopupWindow::renderCard(ID2D1RenderTarget* rt, float dpiScale) {
+    const ThemePalette pal = getPalette(m_isDark);
+    const LayoutMetrics& L = m_layout;
+
+    rt->SetTransform(D2D1::Matrix3x2F::Scale(dpiScale, dpiScale));
+    rt->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+    rt->Clear(D2D1::ColorF(0, 0, 0, 0));
+
+    ID2D1PathGeometry* bubbleGeo = createBubbleGeometry(
+        m_d2dFactory,
+        L.cardX, L.cardY, L.cardWidth, L.cardHeight, 16.0f,
+        L.pointerOnTop, L.cardX + L.pointerOffsetX, L.pointerWidth, L.pointerHeight
+    );
+    if (!bubbleGeo) return;
+
+    // 1. Soft multi-ring drop shadow
+    struct ShadowStep { float dy; float strokeW; float alphaMul; };
+    const ShadowStep shadows[] = {
+        { 4.5f, 11.0f, 0.14f },
+        { 3.5f, 8.0f,  0.18f },
+        { 2.5f, 5.5f,  0.22f },
+        { 1.5f, 3.2f,  0.28f },
+        { 0.8f, 1.5f,  0.34f }
+    };
+    for (const auto& s : shadows) {
+        ID2D1SolidColorBrush* sb = nullptr;
+        if (SUCCEEDED(rt->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f, pal.shadowOpacity * s.alphaMul), &sb)) && sb) {
+            rt->SetTransform(D2D1::Matrix3x2F::Translation(0.0f, s.dy) * D2D1::Matrix3x2F::Scale(dpiScale, dpiScale));
+            rt->DrawGeometry(bubbleGeo, sb, s.strokeW);
+            sb->Release();
+        }
+    }
+    rt->SetTransform(D2D1::Matrix3x2F::Scale(dpiScale, dpiScale));
+
+    // 2. Card fill & border
+    ID2D1SolidColorBrush* bgBrush = nullptr;
+    ID2D1SolidColorBrush* borderBrush = nullptr;
+    ID2D1SolidColorBrush* divBrush = nullptr;
+    ID2D1SolidColorBrush* secondaryBrush = nullptr;
+    ID2D1SolidColorBrush* mutedBrush = nullptr;
+    ID2D1SolidColorBrush* accentBrush = nullptr;
+    ID2D1SolidColorBrush* hoverBrush = nullptr;
+    ID2D1SolidColorBrush* pillBgBrush = nullptr;
+    ID2D1SolidColorBrush* pillBorderBrush = nullptr;
+    ID2D1SolidColorBrush* tabTrackBrush = nullptr;
+    ID2D1SolidColorBrush* tabActiveBrush = nullptr;
+    ID2D1SolidColorBrush* tabActiveBorderBrush = nullptr;
+
+    rt->CreateSolidColorBrush(pal.cardBg, &bgBrush);
+    rt->CreateSolidColorBrush(pal.cardBorder, &borderBrush);
+    rt->CreateSolidColorBrush(pal.divider, &divBrush);
+    rt->CreateSolidColorBrush(pal.textSecondary, &secondaryBrush);
+    rt->CreateSolidColorBrush(pal.textMuted, &mutedBrush);
+    rt->CreateSolidColorBrush(pal.accent, &accentBrush);
+    rt->CreateSolidColorBrush(pal.btnHoverBg, &hoverBrush);
+    rt->CreateSolidColorBrush(pal.pillActiveBg, &pillBgBrush);
+    rt->CreateSolidColorBrush(pal.pillActiveBorder, &pillBorderBrush);
+    rt->CreateSolidColorBrush(pal.tabTrackBg, &tabTrackBrush);
+    rt->CreateSolidColorBrush(pal.tabActiveBg, &tabActiveBrush);
+    rt->CreateSolidColorBrush(pal.tabActiveBorder, &tabActiveBorderBrush);
+
+    if (bgBrush) rt->FillGeometry(bubbleGeo, bgBrush);
+    if (borderBrush) rt->DrawGeometry(bubbleGeo, borderBrush, 1.0f);
+
+    const float padX = 22.0f;
+    const float cardLeft = L.cardX;
+    const float cardRight = L.cardX + L.cardWidth;
+
+    // 3. Top-left Segmented Switcher Pill: [ تقویم | آب‌وهوا ]
+    if (tabTrackBrush) {
+        rt->FillRoundedRectangle(D2D1::RoundedRect(L.tabPillRect, 8.5f, 8.5f), tabTrackBrush);
+    }
+    D2D1_RECT_F activeTabRc = (m_activeTab == PopupTab::Calendar) ? L.tabCalRect : L.tabWeatherRect;
+    D2D1_RECT_F insetActive = D2D1::RectF(activeTabRc.left + 2.0f, activeTabRc.top + 2.0f, activeTabRc.right - 2.0f, activeTabRc.bottom - 2.0f);
+    if (tabActiveBrush) {
+        rt->FillRoundedRectangle(D2D1::RoundedRect(insetActive, 7.0f, 7.0f), tabActiveBrush);
+    }
+    if (tabActiveBorderBrush) {
+        rt->DrawRoundedRectangle(D2D1::RoundedRect(insetActive, 7.0f, 7.0f), tabActiveBorderBrush, 0.8f);
+    }
+    if (m_fmtTab) {
+        ID2D1Brush* calBrush = (m_activeTab == PopupTab::Calendar) ? accentBrush
+            : (m_hovered == HitTarget::TabCalendar ? secondaryBrush : mutedBrush);
+        ID2D1Brush* weaBrush = (m_activeTab == PopupTab::Weather) ? accentBrush
+            : (m_hovered == HitTarget::TabWeather ? secondaryBrush : mutedBrush);
+        if (calBrush) {
+            rt->DrawTextW(L"تقویم", 5, m_fmtTab, L.tabCalRect, calBrush);
+        }
+        if (weaBrush) {
+            rt->DrawTextW(L"آب‌وهوا", 7, m_fmtTab, L.tabWeatherRect, weaBrush);
+        }
+    }
+
+    // 4. Divider #1
+    if (divBrush) {
+        rt->DrawLine(
+            D2D1::Point2F(cardLeft + padX, L.divider1Y),
+            D2D1::Point2F(cardRight - padX, L.divider1Y),
+            divBrush, 1.0f
+        );
+    }
+
+    // 5. Render Active View (Calendar or Weather)
+    if (m_activeTab == PopupTab::Calendar) {
+        renderCalendarBody(rt, m_isDark);
+    } else {
+        renderWeatherBody(rt, m_isDark);
     }
 
     // 6. Divider #2
@@ -881,7 +1294,6 @@ void PopupWindow::renderCard(ID2D1RenderTarget* rt, float dpiScale) {
     }
 
     // 7. FOOTER BAR: Theme toggle (right), Startup toggle (left), Refresh icon
-    // --- Theme Toggle Button ---
     if (m_hovered == HitTarget::ThemeButton && hoverBrush) {
         rt->FillRoundedRectangle(D2D1::RoundedRect(L.themeBtnRect, 8.0f, 8.0f), hoverBrush);
     }
@@ -902,7 +1314,6 @@ void PopupWindow::renderCard(ID2D1RenderTarget* rt, float dpiScale) {
         }
     }
 
-    // --- Startup Toggle Button ---
     if (m_startupEnabled) {
         if (pillBgBrush) {
             rt->FillRoundedRectangle(D2D1::RoundedRect(L.startupBtnRect, 8.0f, 8.0f), pillBgBrush);
@@ -927,15 +1338,14 @@ void PopupWindow::renderCard(ID2D1RenderTarget* rt, float dpiScale) {
         }
     }
 
-    // --- Refresh Button ---
     if (m_hovered == HitTarget::RefreshButton && hoverBrush) {
         rt->FillRoundedRectangle(D2D1::RoundedRect(L.refreshBtnRect, 8.0f, 8.0f), hoverBrush);
     }
     {
         float cx = (L.refreshBtnRect.left + L.refreshBtnRect.right) * 0.5f;
         float cy = (L.refreshBtnRect.top + L.refreshBtnRect.bottom) * 0.5f;
-        ID2D1Brush* refBrush = (m_hovered == HitTarget::RefreshButton || m_data.syncState == SyncState::Syncing)
-            ? accentBrush : mutedBrush;
+        bool syncing = (m_data.syncState == SyncState::Syncing || m_weather.syncState == SyncState::Syncing);
+        ID2D1Brush* refBrush = (m_hovered == HitTarget::RefreshButton || syncing) ? accentBrush : mutedBrush;
         if (refBrush) {
             drawRefreshIcon(rt, refBrush, cx, cy, 5.5f);
         }
@@ -944,14 +1354,15 @@ void PopupWindow::renderCard(ID2D1RenderTarget* rt, float dpiScale) {
     safeRelease(bgBrush);
     safeRelease(borderBrush);
     safeRelease(divBrush);
-    safeRelease(primaryBrush);
     safeRelease(secondaryBrush);
     safeRelease(mutedBrush);
     safeRelease(accentBrush);
-    safeRelease(holidayBrush);
     safeRelease(hoverBrush);
     safeRelease(pillBgBrush);
     safeRelease(pillBorderBrush);
+    safeRelease(tabTrackBrush);
+    safeRelease(tabActiveBrush);
+    safeRelease(tabActiveBorderBrush);
     bubbleGeo->Release();
 }
 
@@ -1035,7 +1446,6 @@ void PopupWindow::onAnimTick() {
     ULONGLONG elapsed = GetTickCount64() - m_animStartTick;
     if (!m_hiding) {
         float t = std::min(1.0f, elapsed / 135.0f);
-        // Smooth cubic ease-out
         m_alpha = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
         redrawAndPresent(static_cast<BYTE>(std::round(m_alpha * 255.0f)));
         if (t >= 1.0f) {
@@ -1054,7 +1464,6 @@ void PopupWindow::onAnimTick() {
 
 bool PopupWindow::isCursorInside(POINT screenPt) const {
     if (!m_visible || !m_hwnd) return false;
-    // Check inside the card bounds (plus small bridge down to taskbar so cursor moves smoothly!)
     int left = m_winPos.x + static_cast<int>(m_layout.cardX * m_dpiScale) - 4;
     int right = m_winPos.x + static_cast<int>((m_layout.cardX + m_layout.cardWidth) * m_dpiScale) + 4;
     int top = m_winPos.y + static_cast<int>(m_layout.cardY * m_dpiScale) - 4;
@@ -1067,6 +1476,11 @@ bool PopupWindow::isCursorInside(POINT screenPt) const {
 }
 
 PopupWindow::HitTarget PopupWindow::hitTest(float dipX, float dipY) const {
+    if (pointInRectF(dipX, dipY, m_layout.tabCalRect))     return HitTarget::TabCalendar;
+    if (pointInRectF(dipX, dipY, m_layout.tabWeatherRect)) return HitTarget::TabWeather;
+    if (m_activeTab == PopupTab::Weather && pointInRectF(dipX, dipY, m_layout.cityBtnRect)) {
+        return HitTarget::CityButton;
+    }
     if (pointInRectF(dipX, dipY, m_layout.themeBtnRect))   return HitTarget::ThemeButton;
     if (pointInRectF(dipX, dipY, m_layout.startupBtnRect)) return HitTarget::StartupButton;
     if (pointInRectF(dipX, dipY, m_layout.refreshBtnRect)) return HitTarget::RefreshButton;
@@ -1132,7 +1546,19 @@ LRESULT PopupWindow::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             float dipX = GET_X_LPARAM(lParam) / m_dpiScale;
             float dipY = GET_Y_LPARAM(lParam) / m_dpiScale;
             HitTarget hit = hitTest(dipX, dipY);
-            if (hit == HitTarget::ThemeButton && m_onToggleTheme) {
+            if (hit == HitTarget::TabCalendar) {
+                setActiveTab(PopupTab::Calendar);
+                if (m_onTabChanged) m_onTabChanged(PopupTab::Calendar);
+            } else if (hit == HitTarget::TabWeather) {
+                setActiveTab(PopupTab::Weather);
+                if (m_onTabChanged) m_onTabChanged(PopupTab::Weather);
+            } else if (hit == HitTarget::CityButton && m_onSelectCity) {
+                POINT pt{
+                    m_winPos.x + static_cast<int>(m_layout.cityBtnRect.right * m_dpiScale),
+                    m_winPos.y + static_cast<int>(m_layout.cityBtnRect.bottom * m_dpiScale)
+                };
+                m_onSelectCity(pt);
+            } else if (hit == HitTarget::ThemeButton && m_onToggleTheme) {
                 m_onToggleTheme();
             } else if (hit == HitTarget::StartupButton && m_onToggleStartup) {
                 m_onToggleStartup();
@@ -1143,9 +1569,9 @@ LRESULT PopupWindow::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         }
 
         case WM_MOUSEWHEEL: {
-            if (m_layout.eventsContentHeight > m_layout.eventsViewHeight) {
+            if (m_layout.bodyContentHeight > m_layout.bodyViewHeight) {
                 int delta = GET_WHEEL_DELTA_WPARAM(wParam);
-                float maxScroll = m_layout.eventsContentHeight - m_layout.eventsViewHeight;
+                float maxScroll = m_layout.bodyContentHeight - m_layout.bodyViewHeight;
                 m_scrollY = std::clamp(m_scrollY - (delta / 120.0f) * 32.0f, 0.0f, maxScroll);
                 redrawAndPresent(static_cast<BYTE>(std::clamp(m_alpha, 0.0f, 1.0f) * 255.0f));
             }
@@ -1159,7 +1585,7 @@ bool PopupWindow::renderToPng(const std::wstring& pngPath, float dpiScale) {
     if (!m_d2dFactory && !initGraphics()) return false;
 
     m_layout.pointerOnTop = false;
-    m_layout.pointerOffsetX = 296.0f;
+    m_layout.pointerOffsetX = 300.0f;
     computeLayout(dpiScale);
 
     UINT pxW = static_cast<UINT>(std::ceil(m_layout.totalWidth * dpiScale));

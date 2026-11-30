@@ -459,8 +459,6 @@ bool TimeIrService::fetchTimeIrHtml(std::string& outHtml) {
     if (!hSession) return false;
 
     WinHttpSetTimeouts(hSession, 5000, 6000, 6000, 12000);
-    DWORD decomp = WINHTTP_DECOMPRESSION_FLAG_ALL;
-    WinHttpSetOption(hSession, WINHTTP_OPTION_DECOMPRESSION, &decomp, sizeof(decomp));
 
     HINTERNET hConnect = WinHttpConnect(hSession, L"www.time.ir", INTERNET_DEFAULT_HTTPS_PORT, 0);
     if (!hConnect) {
@@ -483,6 +481,9 @@ bool TimeIrService::fetchTimeIrHtml(std::string& outHtml) {
         return false;
     }
 
+    DWORD decomp = WINHTTP_DECOMPRESSION_FLAG_GZIP;
+    WinHttpSetOption(hRequest, WINHTTP_OPTION_DECOMPRESSION, &decomp, sizeof(decomp));
+
     const wchar_t* headers = L"Accept: text/html,application/xhtml+xml\r\nAccept-Language: fa-IR,fa;q=0.9,en;q=0.8\r\n";
     BOOL ok = WinHttpSendRequest(hRequest, headers, static_cast<DWORD>(-1), WINHTTP_NO_REQUEST_DATA, 0, 0, 0);
     if (ok) {
@@ -498,13 +499,8 @@ bool TimeIrService::fetchTimeIrHtml(std::string& outHtml) {
             std::string body;
             body.reserve(256 * 1024);
             char buf[16384];
-            DWORD avail = 0;
-            while (WinHttpQueryDataAvailable(hRequest, &avail) && avail > 0) {
-                DWORD toRead = (avail > sizeof(buf)) ? sizeof(buf) : avail;
-                DWORD bytesRead = 0;
-                if (!WinHttpReadData(hRequest, buf, toRead, &bytesRead) || bytesRead == 0) {
-                    break;
-                }
+            DWORD bytesRead = 0;
+            while (WinHttpReadData(hRequest, buf, sizeof(buf), &bytesRead) && bytesRead > 0) {
                 body.append(buf, bytesRead);
                 if (body.size() > 4 * 1024 * 1024) break; // safety cap 4MB
             }

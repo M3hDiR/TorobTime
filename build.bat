@@ -25,6 +25,7 @@ cl /nologo /std:c++20 /O2 /MT /EHsc /utf-8 /DUNICODE /D_UNICODE /DNOMINMAX /W3 ^
    src\calendar.cpp ^
    src\settings.cpp ^
    src\time_ir.cpp ^
+   src\weather.cpp ^
    src\taskbar_hover.cpp ^
    src\popup_window.cpp ^
    src\tray_icon.cpp ^

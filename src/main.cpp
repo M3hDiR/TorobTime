@@ -1,5 +1,6 @@
 #include "calendar.h"
 #include "time_ir.h"
+#include "weather.h"
 #include "settings.h"
 #include "taskbar_hover.h"
 #include "popup_window.h"
@@ -22,6 +23,7 @@ namespace {
 constexpr wchar_t kAppWndClass[] = L"TorobTimeControllerClass";
 constexpr UINT_PTR kTimerPoll = 10;
 constexpr UINT_PTR kTimerDayCheck = 11;
+constexpr UINT_PTR kTimerWeatherCheck = 12;
 
 constexpr ULONGLONG kHoverShowDelayMs = 320;
 constexpr ULONGLONG kHoverHideDelayMs = 240;
@@ -50,6 +52,7 @@ public:
 
         m_themeMode = Settings::loadThemeMode();
         m_startupEnabled = Settings::isStartupEnabled();
+        m_cityIndex = Weather::clampCityIndex(Settings::loadCityIndex());
 
         m_detector.initialize();
         if (!m_popup.create(m_hInst)) return false;
@@ -57,19 +60,28 @@ public:
         m_popup.setCallbacks(
             [this]() { onToggleThemeClicked(); },
             [this]() { onToggleStartupClicked(); },
-            [this]() { onRefreshClicked(); }
+            [this]() { onRefreshClicked(); },
+            [this](POINT screenPt) { onSelectCityClicked(screenPt); },
+            [this](PopupTab tab) {
+                if (tab == PopupTab::Weather) {
+                    m_weather.requestSync(false);
+                }
+            }
         );
 
         m_timeIr.initialize(m_hwnd);
+        m_weather.initialize(m_hwnd, m_cityIndex);
 
         DayViewData data = m_timeIr.getTodayData();
+        WeatherViewData wdata = m_weather.getWeatherData();
         m_lastDay = data.info.jalali;
         bool isDark = Settings::resolveIsDarkTheme(m_themeMode);
-        m_popup.setState(data, isDark, m_startupEnabled);
+        m_popup.setState(data, wdata, isDark, m_startupEnabled);
         m_tray.create(m_hwnd, data.info.jalali.day, isDark, buildTooltip(data));
 
         SetTimer(m_hwnd, kTimerPoll, 50, nullptr);
         SetTimer(m_hwnd, kTimerDayCheck, 60000, nullptr);
+        SetTimer(m_hwnd, kTimerWeatherCheck, 30 * 60 * 1000, nullptr);
         return true;
     }
 
@@ -86,6 +98,7 @@ public:
         if (m_hwnd) {
             KillTimer(m_hwnd, kTimerPoll);
             KillTimer(m_hwnd, kTimerDayCheck);
+            KillTimer(m_hwnd, kTimerWeatherCheck);
         }
         m_popup.destroy();
         m_tray.remove();
@@ -105,9 +118,10 @@ private:
 
     void refreshUiState() {
         DayViewData data = m_timeIr.getTodayData();
+        WeatherViewData wdata = m_weather.getWeatherData();
         bool isDark = Settings::resolveIsDarkTheme(m_themeMode);
         m_startupEnabled = Settings::isStartupEnabled();
-        m_popup.setState(data, isDark, m_startupEnabled);
+        m_popup.setState(data, wdata, isDark, m_startupEnabled);
         m_tray.update(data.info.jalali.day, isDark, buildTooltip(data));
     }
 
@@ -124,6 +138,23 @@ private:
         refreshUiState();
     }
 
+    void setCityIndex(int index) {
+        m_cityIndex = Weather::clampCityIndex(index);
+        Settings::saveCityIndex(m_cityIndex);
+        m_weather.setCity(m_cityIndex);
+        refreshUiState();
+    }
+
+    void onSelectCityClicked(POINT screenPt) {
+        m_menuOpen = true;
+        int picked = m_tray.showCityMenuAt(screenPt, m_cityIndex);
+        m_menuOpen = false;
+        m_leaveStartTick = 0;
+        if (picked >= 0) {
+            setCityIndex(picked);
+        }
+    }
+
     void onToggleStartupClicked() {
         bool target = !Settings::isStartupEnabled();
         if (Settings::setStartupEnabled(target)) {
@@ -134,22 +165,23 @@ private:
 
     void onRefreshClicked() {
         m_timeIr.requestSync(true);
+        m_weather.requestSync(true);
         refreshUiState();
     }
 
     void onPollHover() {
+        if (m_menuOpen) return;
+
         POINT pt{};
         if (!GetCursorPos(&pt)) return;
         ULONGLONG now = GetTickCount64();
 
-        // Hide immediately if user presses Escape
         if (m_popup.isVisible() && (GetAsyncKeyState(VK_ESCAPE) & 0x8000)) {
             m_pinnedByClick = false;
             m_popup.hideAnimated();
             return;
         }
 
-        // If pinned via tray click, hide if user clicks anywhere outside popup
         if (m_pinnedByClick && m_popup.isVisible()) {
             bool leftDown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
             bool rightDown = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
@@ -159,7 +191,6 @@ private:
                 return;
             }
             if (m_popup.isCursorInside(pt)) {
-                // Once cursor enters popup, release pin so leaving popup dismisses naturally
                 m_pinnedByClick = false;
             }
             return;
@@ -170,7 +201,6 @@ private:
         bool overClock = m_detector.isCursorOverClock(pt, clockRc, tbHwnd);
         bool overPopup = m_popup.isCursorInside(pt);
 
-        // If user clicks the Windows clock to open Windows' own calendar/notifications, hide ours cleanly
         if (overClock && m_popup.isVisible() && (GetAsyncKeyState(VK_LBUTTON) & 0x8000)) {
             m_hoveringClock = false;
             m_suppressUntilLeave = true;
@@ -195,9 +225,10 @@ private:
                     m_pendingTaskbarHwnd = tbHwnd;
                     if (now - m_hoverStartTick >= kHoverShowDelayMs) {
                         DayViewData data = m_timeIr.getTodayData();
+                        WeatherViewData wdata = m_weather.getWeatherData();
                         bool isDark = Settings::resolveIsDarkTheme(m_themeMode);
                         m_startupEnabled = Settings::isStartupEnabled();
-                        m_popup.setState(data, isDark, m_startupEnabled);
+                        m_popup.setState(data, wdata, isDark, m_startupEnabled);
                         m_popup.showAnchoredTo(m_pendingClockRect, m_pendingTaskbarHwnd);
                     }
                 }
@@ -225,12 +256,13 @@ private:
             nowInfo.jalali.year != m_lastDay.year) {
             m_lastDay = nowInfo.jalali;
             m_timeIr.requestSync(true);
+            m_weather.requestSync(true);
             refreshUiState();
         }
     }
 
-    void togglePopupFromTray() {
-        if (m_popup.isVisible()) {
+    void openPopupFromTray(PopupTab tab, bool toggleIfSame) {
+        if (toggleIfSame && m_popup.isVisible() && m_popup.activeTab() == tab) {
             m_pinnedByClick = false;
             m_popup.hideAnimated();
             return;
@@ -238,10 +270,15 @@ private:
         RECT rc{};
         HWND tb = nullptr;
         if (m_detector.getPrimaryClockRect(rc, tb)) {
+            m_popup.setActiveTab(tab);
+            if (tab == PopupTab::Weather) {
+                m_weather.requestSync(false);
+            }
             DayViewData data = m_timeIr.getTodayData();
+            WeatherViewData wdata = m_weather.getWeatherData();
             bool isDark = Settings::resolveIsDarkTheme(m_themeMode);
             m_startupEnabled = Settings::isStartupEnabled();
-            m_popup.setState(data, isDark, m_startupEnabled);
+            m_popup.setState(data, wdata, isDark, m_startupEnabled);
             m_popup.showAnchoredTo(rc, tb);
             m_pinnedByClick = true;
             m_pinTick = GetTickCount64();
@@ -282,9 +319,14 @@ private:
                     onDayCheck();
                     return 0;
                 }
+                if (wParam == kTimerWeatherCheck) {
+                    m_weather.requestSync(false);
+                    return 0;
+                }
                 break;
 
             case WM_APP_DATA_UPDATED:
+            case WM_APP_WEATHER_UPDATED:
                 refreshUiState();
                 return 0;
 
@@ -295,16 +337,25 @@ private:
             case WM_APP_TRAY_ICON: {
                 UINT ev = LOWORD(lParam);
                 if (ev == WM_RBUTTONUP || ev == WM_CONTEXTMENU) {
-                    m_tray.showContextMenu(m_themeMode, Settings::isStartupEnabled());
+                    m_menuOpen = true;
+                    m_tray.showContextMenu(m_themeMode, Settings::isStartupEnabled(), m_cityIndex);
+                    m_menuOpen = false;
                 } else if (ev == WM_LBUTTONUP || ev == NIN_SELECT) {
-                    togglePopupFromTray();
+                    openPopupFromTray(m_popup.activeTab(), true);
                 }
                 return 0;
             }
 
-            case WM_COMMAND:
-                switch (LOWORD(wParam)) {
-                    case IDM_SHOW_POPUP:   togglePopupFromTray(); break;
+            case WM_COMMAND: {
+                UINT cmd = LOWORD(wParam);
+                const auto& cities = Weather::getCities();
+                if (cmd >= IDM_CITY_BASE && cmd < IDM_CITY_BASE + cities.size()) {
+                    setCityIndex(static_cast<int>(cmd - IDM_CITY_BASE));
+                    return 0;
+                }
+                switch (cmd) {
+                    case IDM_SHOW_POPUP:   openPopupFromTray(PopupTab::Calendar, false); break;
+                    case IDM_SHOW_WEATHER: openPopupFromTray(PopupTab::Weather, false); break;
                     case IDM_THEME_SYSTEM: setThemeMode(ThemeMode::System); break;
                     case IDM_THEME_LIGHT:  setThemeMode(ThemeMode::Light); break;
                     case IDM_THEME_DARK:   setThemeMode(ThemeMode::Dark); break;
@@ -313,6 +364,7 @@ private:
                     case IDM_EXIT:         PostQuitMessage(0); break;
                 }
                 return 0;
+            }
 
             case WM_DESTROY:
                 PostQuitMessage(0);
@@ -327,13 +379,16 @@ private:
 
     ThemeMode m_themeMode = ThemeMode::System;
     bool m_startupEnabled = false;
+    int m_cityIndex = 0;
     YMD m_lastDay{};
 
     TaskbarClockDetector m_detector;
     TimeIrService m_timeIr;
+    WeatherService m_weather;
     PopupWindow m_popup;
     TrayIcon m_tray;
 
+    bool m_menuOpen = false;
     bool m_hoveringClock = false;
     bool m_suppressUntilLeave = false;
     ULONGLONG m_hoverStartTick = 0;
@@ -345,19 +400,22 @@ private:
     ULONGLONG m_pinTick = 0;
 };
 
-// Optional CLI preview generator: TorobTime.exe --preview <light.png> <dark.png> [time_ir.html]
+// Optional CLI preview generator:
+// TorobTime.exe --preview <cal_light.png> <cal_dark.png> <wea_light.png> <wea_dark.png> [time_ir.html] [weather.json]
 int runPreviewMode(int argc, LPWSTR* argv) {
-    if (argc < 4) return 1;
-    std::wstring lightOut = argv[2];
-    std::wstring darkOut = argv[3];
+    if (argc < 6) return 1;
+    std::wstring calLight = argv[2];
+    std::wstring calDark  = argv[3];
+    std::wstring weaLight = argv[4];
+    std::wstring weaDark  = argv[5];
 
     DayViewData data;
     data.info = Calendar::getLocalToday();
     data.syncState = SyncState::Synced;
     data.hasSyncedDataForToday = true;
 
-    if (argc >= 5) {
-        std::ifstream f(argv[4], std::ios::binary);
+    if (argc >= 7) {
+        std::ifstream f(argv[6], std::ios::binary);
         if (f.is_open()) {
             std::stringstream ss;
             ss << f.rdbuf();
@@ -381,19 +439,35 @@ int runPreviewMode(int argc, LPWSTR* argv) {
         }
     }
 
-    if (data.events.empty()) {
-        data.events.push_back({ data.info.jalali.year, data.info.jalali.month, data.info.jalali.day,
-                                L"جشن آذرگان، آذر روز", false });
-        data.events.push_back({ data.info.jalali.year, data.info.jalali.month, data.info.jalali.day,
-                                L"ولادت حضرت فاطمه زهرا (س) و روز مادر", false });
+    WeatherViewData wdata;
+    wdata.cityIndex = 0;
+    wdata.cityNameFa = L"تهران";
+    if (argc >= 8) {
+        std::ifstream wf(argv[7], std::ios::binary);
+        if (wf.is_open()) {
+            std::stringstream wss;
+            wss << wf.rdbuf();
+            WeatherService::parseOpenMeteoJson(wss.str(), wdata);
+            wdata.cityIndex = 0;
+            wdata.cityNameFa = L"تهران";
+            wdata.syncState = SyncState::Synced;
+        }
     }
 
     PopupWindow popup;
-    popup.setState(data, false, false);
-    bool ok1 = popup.renderToPng(lightOut, 2.0f);
-    popup.setState(data, true, true);
-    bool ok2 = popup.renderToPng(darkOut, 2.0f);
-    return (ok1 && ok2) ? 0 : 2;
+    popup.setActiveTab(PopupTab::Calendar);
+    popup.setState(data, wdata, false, false);
+    bool ok1 = popup.renderToPng(calLight, 2.0f);
+    popup.setState(data, wdata, true, true);
+    bool ok2 = popup.renderToPng(calDark, 2.0f);
+
+    popup.setActiveTab(PopupTab::Weather);
+    popup.setState(data, wdata, false, false);
+    bool ok3 = popup.renderToPng(weaLight, 2.0f);
+    popup.setState(data, wdata, true, true);
+    bool ok4 = popup.renderToPng(weaDark, 2.0f);
+
+    return (ok1 && ok2 && ok3 && ok4) ? 0 : 2;
 }
 
 } // namespace
@@ -412,7 +486,6 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int) {
     }
     if (argv) LocalFree(argv);
 
-    // Ensure single running instance
     HANDLE hMutex = CreateMutexW(nullptr, TRUE, L"Local\\TorobTime_SingleInstance_Mutex");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         if (hMutex) CloseHandle(hMutex);

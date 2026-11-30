@@ -1,4 +1,5 @@
 #include "tray_icon.h"
+#include "weather.h"
 #include <cstring>
 
 TrayIcon::TrayIcon() = default;
@@ -82,13 +83,25 @@ void TrayIcon::remove() {
     }
 }
 
-void TrayIcon::showContextMenu(ThemeMode themeMode, bool startupEnabled) {
+void TrayIcon::showContextMenu(ThemeMode themeMode, bool startupEnabled, int activeCityIndex) {
     HMENU hMenu = CreatePopupMenu();
     if (!hMenu) return;
 
     AppendMenuW(hMenu, MF_STRING, IDM_SHOW_POPUP, L"نمایش تقویم امروز");
+    AppendMenuW(hMenu, MF_STRING, IDM_SHOW_WEATHER, L"نمایش پیش‌بینی آب‌وهوا");
     AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
 
+    HMENU hCitySub = CreatePopupMenu();
+    if (hCitySub) {
+        const auto& cities = Weather::getCities();
+        for (size_t i = 0; i < cities.size(); ++i) {
+            UINT flags = MF_STRING | (static_cast<int>(i) == activeCityIndex ? MF_CHECKED : 0);
+            AppendMenuW(hCitySub, flags, IDM_CITY_BASE + static_cast<UINT>(i), cities[i].nameFa);
+        }
+        AppendMenuW(hMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(hCitySub), L"شهر آب‌وهوا");
+    }
+
+    AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(hMenu, MF_STRING | (themeMode == ThemeMode::System ? MF_CHECKED : 0),
                 IDM_THEME_SYSTEM, L"تم خودکار (مطابق ویندوز)");
     AppendMenuW(hMenu, MF_STRING | (themeMode == ThemeMode::Light ? MF_CHECKED : 0),
@@ -99,7 +112,7 @@ void TrayIcon::showContextMenu(ThemeMode themeMode, bool startupEnabled) {
     AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(hMenu, MF_STRING | (startupEnabled ? MF_CHECKED : 0),
                 IDM_STARTUP, L"شروع خودکار با ویندوز");
-    AppendMenuW(hMenu, MF_STRING, IDM_REFRESH, L"بروزرسانی از time.ir");
+    AppendMenuW(hMenu, MF_STRING, IDM_REFRESH, L"بروزرسانی تقویم و آب‌وهوا");
     AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(hMenu, MF_STRING, IDM_EXIT, L"خروج");
 
@@ -109,4 +122,29 @@ void TrayIcon::showContextMenu(ThemeMode themeMode, bool startupEnabled) {
     TrackPopupMenu(hMenu, TPM_RIGHTALIGN | TPM_BOTTOMALIGN | TPM_RIGHTBUTTON, pt.x, pt.y, 0, m_hwnd, nullptr);
     PostMessageW(m_hwnd, WM_NULL, 0, 0);
     DestroyMenu(hMenu);
+}
+
+int TrayIcon::showCityMenuAt(POINT screenPt, int activeCityIndex) {
+    HMENU hMenu = CreatePopupMenu();
+    if (!hMenu) return -1;
+
+    const auto& cities = Weather::getCities();
+    for (size_t i = 0; i < cities.size(); ++i) {
+        UINT flags = MF_STRING | (static_cast<int>(i) == activeCityIndex ? MF_CHECKED : 0);
+        AppendMenuW(hMenu, flags, IDM_CITY_BASE + static_cast<UINT>(i), cities[i].nameFa);
+    }
+
+    SetForegroundWindow(m_hwnd);
+    UINT cmd = TrackPopupMenu(
+        hMenu,
+        TPM_RIGHTALIGN | TPM_TOPALIGN | TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY,
+        screenPt.x, screenPt.y, 0, m_hwnd, nullptr
+    );
+    PostMessageW(m_hwnd, WM_NULL, 0, 0);
+    DestroyMenu(hMenu);
+
+    if (cmd >= IDM_CITY_BASE && cmd < IDM_CITY_BASE + cities.size()) {
+        return static_cast<int>(cmd - IDM_CITY_BASE);
+    }
+    return -1;
 }
