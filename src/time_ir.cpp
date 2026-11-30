@@ -341,11 +341,18 @@ TimeIrService::~TimeIrService() = default;
 void TimeIrService::initialize(HWND notifyHwnd) {
     m_notifyHwnd = notifyHwnd;
     loadCache();
+    TodayCalendarInfo today = Calendar::getLocalToday();
+    loadAnnualCache(today.jalali.year);
     requestSync(false);
+    requestAnnualSync(false);
 }
 
 std::wstring TimeIrService::getCachePath() const {
     return Settings::getAppDataDir() + L"\\cache.json";
+}
+
+std::wstring TimeIrService::getAnnualCachePath(int jalaliYear) const {
+    return Settings::getAppDataDir() + L"\\year_" + std::to_wstring(jalaliYear) + L".json";
 }
 
 void TimeIrService::loadCache() {
@@ -447,7 +454,7 @@ void TimeIrService::saveCache(const MonthSnapshot& snap) {
     }
 }
 
-bool TimeIrService::fetchTimeIrHtml(std::string& outHtml) {
+bool TimeIrService::fetchTimeIrPath(const wchar_t* path, std::string& outHtml) {
     outHtml.clear();
     HINTERNET hSession = WinHttpOpen(
         L"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -458,7 +465,7 @@ bool TimeIrService::fetchTimeIrHtml(std::string& outHtml) {
     );
     if (!hSession) return false;
 
-    WinHttpSetTimeouts(hSession, 5000, 6000, 6000, 12000);
+    WinHttpSetTimeouts(hSession, 5000, 6000, 6000, 15000);
 
     HINTERNET hConnect = WinHttpConnect(hSession, L"www.time.ir", INTERNET_DEFAULT_HTTPS_PORT, 0);
     if (!hConnect) {
@@ -469,7 +476,7 @@ bool TimeIrService::fetchTimeIrHtml(std::string& outHtml) {
     HINTERNET hRequest = WinHttpOpenRequest(
         hConnect,
         L"GET",
-        L"/",
+        path,
         nullptr,
         WINHTTP_NO_REFERER,
         WINHTTP_DEFAULT_ACCEPT_TYPES,
@@ -497,12 +504,12 @@ bool TimeIrService::fetchTimeIrHtml(std::string& outHtml) {
                             WINHTTP_HEADER_NAME_BY_INDEX, &statusCode, &statusSize, WINHTTP_NO_HEADER_INDEX);
         if (statusCode >= 200 && statusCode < 300) {
             std::string body;
-            body.reserve(256 * 1024);
+            body.reserve(512 * 1024);
             char buf[16384];
             DWORD bytesRead = 0;
             while (WinHttpReadData(hRequest, buf, sizeof(buf), &bytesRead) && bytesRead > 0) {
                 body.append(buf, bytesRead);
-                if (body.size() > 4 * 1024 * 1024) break; // safety cap 4MB
+                if (body.size() > 8 * 1024 * 1024) break; // safety cap 8MB
             }
             outHtml = std::move(body);
         } else {
@@ -770,7 +777,7 @@ void TimeIrService::requestSync(bool force) {
     std::thread([this]() {
         std::string html;
         MonthSnapshot fresh;
-        bool ok = fetchTimeIrHtml(html) && parseTimeIrHtml(html, fresh);
+        bool ok = fetchTimeIrPath(L"/", html) && parseTimeIrHtml(html, fresh);
 
         {
             std::lock_guard<std::mutex> lock(m_mutex);
@@ -793,6 +800,203 @@ void TimeIrService::requestSync(bool force) {
     }).detach();
 }
 
+void TimeIrService::loadAnnualCache(int jalaliYear) {
+    std::ifstream in(getAnnualCachePath(jalaliYear), std::ios::binary);
+    if (!in.is_open()) return;
+    std::stringstream ss;
+    ss << in.rdbuf();
+    std::string json = ss.str();
+    if (json.size() < 2 || json.front() != '{') return;
+
+    AnnualHolidaysData data;
+    getJsonInt(json, "jalali_year", data.jalaliYear);
+
+    std::string eventsRaw;
+    if (extractJsonFieldRaw(json, "events", eventsRaw)) {
+        for (const auto& eobj : splitJsonArrayObjects(eventsRaw)) {
+            CalendarEvent ev;
+            std::string titleUtf8, wdUtf8;
+            if (getJsonInt(eobj, "jy", ev.jalaliYear) &&
+                getJsonInt(eobj, "jm", ev.jalaliMonth) &&
+                getJsonInt(eobj, "jd", ev.jalaliDay) &&
+                getJsonString(eobj, "t", titleUtf8)) {
+                getJsonBool(eobj, "hol", ev.isHoliday);
+                if (getJsonString(eobj, "wd", wdUtf8)) {
+                    ev.dayTitle = cleanTitle(utf8ToWide(wdUtf8));
+                }
+                ev.title = cleanTitle(utf8ToWide(titleUtf8));
+                if (!ev.title.empty()) {
+                    if (ev.isHoliday) data.holidays.push_back(ev);
+                    data.allEvents.push_back(std::move(ev));
+                }
+            }
+        }
+    }
+
+    if (data.jalaliYear == jalaliYear && !data.holidays.empty()) {
+        data.valid = true;
+        data.syncState = SyncState::Synced;
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_annual = std::move(data);
+    }
+}
+
+void TimeIrService::saveAnnualCache(const AnnualHolidaysData& data) {
+    if (!data.valid || data.jalaliYear <= 0) return;
+    std::ostringstream oss;
+    oss << "{\"jalali_year\":" << data.jalaliYear << ",\"events\":[";
+    for (size_t i = 0; i < data.allEvents.size(); ++i) {
+        const auto& ev = data.allEvents[i];
+        if (i > 0) oss << ",";
+        oss << "{\"jy\":" << ev.jalaliYear
+            << ",\"jm\":" << ev.jalaliMonth
+            << ",\"jd\":" << ev.jalaliDay
+            << ",\"hol\":" << (ev.isHoliday ? "true" : "false")
+            << ",\"wd\":\"" << escapeJsonString(wideToUtf8(ev.dayTitle)) << "\""
+            << ",\"t\":\"" << escapeJsonString(wideToUtf8(ev.title)) << "\"}";
+    }
+    oss << "]}";
+
+    std::ofstream out(getAnnualCachePath(data.jalaliYear), std::ios::binary | std::ios::trunc);
+    if (out.is_open()) {
+        std::string str = oss.str();
+        out.write(str.data(), static_cast<std::streamsize>(str.size()));
+    }
+}
+
+bool TimeIrService::parseAnnualEventYearHtml(const std::string& htmlUtf8, AnnualHolidaysData& out) {
+    out = AnnualHolidaysData{};
+
+    std::string combined;
+    const std::string marker = "self.__next_f.push([1,\"";
+    size_t pos = 0;
+    while ((pos = htmlUtf8.find(marker, pos)) != std::string::npos) {
+        size_t start = pos + marker.size();
+        size_t i = start;
+        while (i < htmlUtf8.size()) {
+            if (htmlUtf8[i] == '\\') {
+                i += 2;
+            } else if (htmlUtf8[i] == '"') {
+                break;
+            } else {
+                ++i;
+            }
+        }
+        if (i < htmlUtf8.size()) {
+            std::string chunkRaw = htmlUtf8.substr(start, i - start);
+            if (chunkRaw.find("event_list") != std::string::npos) {
+                combined += unescapeJsString(chunkRaw);
+                combined.push_back('\n');
+            }
+            pos = i + 1;
+        } else {
+            break;
+        }
+    }
+
+    size_t evPos = 0;
+    while ((evPos = combined.find("\"event_list\":[", evPos)) != std::string::npos) {
+        size_t arrStart = combined.find('[', evPos);
+        size_t arrEnd = findMatchingBracket(combined, arrStart, '[', ']');
+        if (arrEnd == std::string::npos) break;
+
+        std::string arr = combined.substr(arrStart, arrEnd - arrStart + 1);
+        for (const auto& eobj : splitJsonArrayObjects(arr)) {
+            CalendarEvent ev;
+            std::string titleUtf8, wdUtf8;
+            if (getJsonString(eobj, "title", titleUtf8)) {
+                getJsonInt(eobj, "jalali_year", ev.jalaliYear);
+                getJsonInt(eobj, "jalali_month", ev.jalaliMonth);
+                getJsonInt(eobj, "jalali_day", ev.jalaliDay);
+                getJsonBool(eobj, "is_holiday", ev.isHoliday);
+                if (getJsonString(eobj, "jalali_day_title", wdUtf8)) {
+                    ev.dayTitle = cleanTitle(utf8ToWide(wdUtf8));
+                }
+                ev.title = cleanTitle(utf8ToWide(titleUtf8));
+                if (!ev.title.empty() && ev.jalaliYear > 0 && ev.jalaliMonth >= 1 && ev.jalaliMonth <= 12 && ev.jalaliDay >= 1) {
+                    if (ev.dayTitle.empty()) {
+                        int64_t jdn = Calendar::jalaliToJdn(ev.jalaliYear, ev.jalaliMonth, ev.jalaliDay);
+                        ev.dayTitle = Calendar::getPersianWeekday(static_cast<int>(((jdn + 1) % 7 + 7) % 7));
+                    }
+                    if (out.jalaliYear == 0) out.jalaliYear = ev.jalaliYear;
+                    if (ev.isHoliday) {
+                        out.holidays.push_back(ev);
+                    }
+                    out.allEvents.push_back(std::move(ev));
+                }
+            }
+        }
+        evPos = arrEnd + 1;
+    }
+
+    if (out.jalaliYear > 0 && !out.holidays.empty()) {
+        // Sort cleanly by month, day
+        auto cmp = [](const CalendarEvent& a, const CalendarEvent& b) {
+            if (a.jalaliMonth != b.jalaliMonth) return a.jalaliMonth < b.jalaliMonth;
+            return a.jalaliDay < b.jalaliDay;
+        };
+        std::stable_sort(out.holidays.begin(), out.holidays.end(), cmp);
+        std::stable_sort(out.allEvents.begin(), out.allEvents.end(), cmp);
+        out.valid = true;
+        out.syncState = SyncState::Synced;
+        return true;
+    }
+    return false;
+}
+
+void TimeIrService::requestAnnualSync(bool force) {
+    TodayCalendarInfo today = Calendar::getLocalToday();
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (!force && m_annual.valid && m_annual.jalaliYear == today.jalali.year) {
+            return; // Already cached for this entire Persian year!
+        }
+    }
+
+    bool expected = false;
+    if (!m_annualSyncRunning.compare_exchange_strong(expected, true)) {
+        return;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_annual.syncState = SyncState::Syncing;
+    }
+    if (m_notifyHwnd) {
+        PostMessageW(m_notifyHwnd, WM_APP_DATA_UPDATED, 0, 0);
+    }
+
+    std::thread([this]() {
+        std::string html;
+        AnnualHolidaysData fresh;
+        bool ok = fetchTimeIrPath(L"/event-year", html) && parseAnnualEventYearHtml(html, fresh);
+
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            if (ok) {
+                m_annual = fresh;
+                m_annual.syncState = SyncState::Synced;
+            } else {
+                m_annual.syncState = m_annual.valid ? SyncState::Synced : SyncState::Offline;
+            }
+        }
+
+        if (ok) {
+            saveAnnualCache(fresh);
+        }
+
+        m_annualSyncRunning.store(false);
+        if (m_notifyHwnd) {
+            PostMessageW(m_notifyHwnd, WM_APP_DATA_UPDATED, ok ? 1 : 0, 0);
+        }
+    }).detach();
+}
+
+AnnualHolidaysData TimeIrService::getAnnualHolidays() {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return m_annual;
+}
+
 DayViewData TimeIrService::getTodayData() {
     return getDateData(0);
 }
@@ -804,9 +1008,11 @@ DayViewData TimeIrService::getDateData(int dayOffset) {
     MonthSnapshot snap;
     SyncState st = SyncState::Idle;
 
+    AnnualHolidaysData annual;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         snap = m_snapshot;
+        annual = m_annual;
         st = m_state;
         if (snap.valid) {
             hijriOffset = snap.hijriOffset;
@@ -816,37 +1022,47 @@ DayViewData TimeIrService::getDateData(int dayOffset) {
     view.info = Calendar::getLocalDateWithOffset(dayOffset, hijriOffset);
     view.syncState = st;
 
-    if (snap.valid) {
-        if (snap.jalaliYear == view.info.jalali.year &&
-            snap.jalaliMonth == view.info.jalali.month) {
-            view.hasSyncedDataForToday = true;
+    if (snap.valid &&
+        snap.jalaliYear == view.info.jalali.year &&
+        snap.jalaliMonth == view.info.jalali.month) {
+        view.hasSyncedDataForToday = true;
 
-            // Apply exact day metadata from time.ir (exact Iranian Hijri + official holiday flag)
-            for (const auto& dm : snap.days) {
-                if (dm.jalaliDay == view.info.jalali.day) {
-                    if (dm.hasHijri) {
-                        view.info.hijri = dm.hijri;
-                    }
-                    view.info.isHoliday = dm.isHoliday;
-                    if (dm.isWeekend) view.info.isWeekend = true;
-                    break;
+        for (const auto& dm : snap.days) {
+            if (dm.jalaliDay == view.info.jalali.day) {
+                if (dm.hasHijri) {
+                    view.info.hijri = dm.hijri;
                 }
+                view.info.isHoliday = dm.isHoliday;
+                if (dm.isWeekend) view.info.isWeekend = true;
+                break;
             }
-
-            // Collect all events for the requested day
-            for (const auto& ev : snap.events) {
-                if (ev.jalaliYear == view.info.jalali.year &&
-                    ev.jalaliMonth == view.info.jalali.month &&
-                    ev.jalaliDay == view.info.jalali.day) {
-                    if (ev.isHoliday) {
-                        view.info.isHoliday = true;
-                    }
-                    view.events.push_back(ev);
-                }
-            }
-        } else {
-            view.isOutsideSyncedMonth = true;
         }
+
+        for (const auto& ev : snap.events) {
+            if (ev.jalaliYear == view.info.jalali.year &&
+                ev.jalaliMonth == view.info.jalali.month &&
+                ev.jalaliDay == view.info.jalali.day) {
+                if (ev.isHoliday) {
+                    view.info.isHoliday = true;
+                }
+                view.events.push_back(ev);
+            }
+        }
+    } else if (annual.valid && annual.jalaliYear == view.info.jalali.year) {
+        // Bonus: use annual cache so yesterday/tomorrow crossing into another month STILL shows full events & holidays!
+        view.hasSyncedDataForToday = true;
+        for (const auto& ev : annual.allEvents) {
+            if (ev.jalaliYear == view.info.jalali.year &&
+                ev.jalaliMonth == view.info.jalali.month &&
+                ev.jalaliDay == view.info.jalali.day) {
+                if (ev.isHoliday) {
+                    view.info.isHoliday = true;
+                }
+                view.events.push_back(ev);
+            }
+        }
+    } else if (snap.valid) {
+        view.isOutsideSyncedMonth = true;
     }
 
     return view;

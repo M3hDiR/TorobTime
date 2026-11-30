@@ -88,6 +88,7 @@ void TrayIcon::showContextMenu(ThemeMode themeMode, bool startupEnabled, bool sh
     if (!hMenu) return;
 
     AppendMenuW(hMenu, MF_STRING, IDM_SHOW_POPUP, L"نمایش تقویم امروز");
+    AppendMenuW(hMenu, MF_STRING, IDM_SHOW_HOLIDAYS, L"نمایش تعطیلات رسمی سال");
     AppendMenuW(hMenu, MF_STRING, IDM_SHOW_WEATHER, L"نمایش پیش‌بینی آب‌وهوا");
     AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
 

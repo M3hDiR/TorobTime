@@ -625,16 +625,39 @@ void PopupWindow::setActiveTab(PopupTab tab) {
     }
 }
 
-void PopupWindow::setState(const DayViewData& data, const WeatherViewData& weather, bool isDark, bool startupEnabled, bool showHijri) {
+void PopupWindow::setSelectedHolidayMonth(int month) {
+    if (month < 1 || month > 12) return;
+    if (m_selectedHolidayMonth == month) return;
+    m_selectedHolidayMonth = month;
+    m_scrollY = 0.0f;
+    if (m_visible && m_hwnd) {
+        updatePositionFromAnchor();
+        redrawAndPresent(static_cast<BYTE>(std::clamp(m_alpha, 0.0f, 1.0f) * 255.0f));
+    }
+}
+
+void PopupWindow::setState(
+    const DayViewData& data,
+    const AnnualHolidaysData& annual,
+    const WeatherViewData& weather,
+    bool isDark,
+    bool startupEnabled,
+    bool showHijri
+) {
     bool dayChanged = (m_data.info.jalali.day != data.info.jalali.day ||
                        m_data.info.jalali.month != data.info.jalali.month ||
                        m_data.events.size() != data.events.size());
     m_data = data;
+    m_annual = annual;
     m_weather = weather;
     m_isDark = isDark;
     m_startupEnabled = startupEnabled;
     m_showHijri = showHijri;
-    if (dayChanged) {
+    if (m_selectedHolidayMonth < 1 || m_selectedHolidayMonth > 12) {
+        int curM = Calendar::getLocalToday().jalali.month;
+        m_selectedHolidayMonth = (curM >= 1 && curM <= 12) ? curM : 1;
+    }
+    if (dayChanged && m_activeTab == PopupTab::Calendar) {
         m_scrollY = 0.0f;
     }
 
@@ -649,7 +672,7 @@ void PopupWindow::computeLayout(float dpiScale) {
     clearMeasuredEvents();
 
     LayoutMetrics& L = m_layout;
-    L.cardWidth = 362.0f;
+    L.cardWidth = 368.0f;
     L.shadowLeft = 14.0f;
     L.shadowRight = 14.0f;
     L.shadowTop = L.pointerOnTop ? 18.0f : 12.0f;
@@ -662,8 +685,8 @@ void PopupWindow::computeLayout(float dpiScale) {
 
     const float padX = 22.0f;
 
-    // Top-left segmented switcher pill: [ تقویم | آب‌وهوا ]
-    float pillW = 132.0f;
+    // Top-left 3-tab segmented switcher pill (RTL order: تقویم | تعطیلات | آب‌وهوا)
+    float pillW = 186.0f;
     float pillH = 26.0f;
     L.tabPillRect = D2D1::RectF(
         L.cardX + padX - 2.0f,
@@ -671,14 +694,15 @@ void PopupWindow::computeLayout(float dpiScale) {
         L.cardX + padX - 2.0f + pillW,
         L.cardY + 17.0f + pillH
     );
-    float midX = (L.tabPillRect.left + L.tabPillRect.right) * 0.5f;
-    // Right half = Calendar (RTL first), Left half = Weather (RTL second)
-    L.tabCalRect = D2D1::RectF(midX, L.tabPillRect.top, L.tabPillRect.right, L.tabPillRect.bottom);
-    L.tabWeatherRect = D2D1::RectF(L.tabPillRect.left, L.tabPillRect.top, midX, L.tabPillRect.bottom);
+    float segW = pillW / 3.0f;
+    // Leftmost = Weather, Middle = Holidays, Rightmost = Calendar
+    L.tabWeatherRect  = D2D1::RectF(L.tabPillRect.left,              L.tabPillRect.top, L.tabPillRect.left + segW,        L.tabPillRect.bottom);
+    L.tabHolidaysRect = D2D1::RectF(L.tabPillRect.left + segW,       L.tabPillRect.top, L.tabPillRect.left + segW * 2.0f, L.tabPillRect.bottom);
+    L.tabCalRect      = D2D1::RectF(L.tabPillRect.left + segW * 2.0f,L.tabPillRect.top, L.tabPillRect.right,              L.tabPillRect.bottom);
 
     // City selector button (active only in Weather tab, top-right)
     L.cityBtnRect = D2D1::RectF(
-        L.cardX + L.cardWidth - padX - 118.0f,
+        L.cardX + L.cardWidth - padX - 116.0f,
         L.cardY + 15.0f,
         L.cardX + L.cardWidth - padX + 4.0f,
         L.cardY + 45.0f
@@ -736,7 +760,7 @@ void PopupWindow::computeLayout(float dpiScale) {
                     h = std::ceil(tm.height) + 2.0f;
                 }
             }
-            m_measuredEvents.push_back({ tl, h, items[i].second });
+            m_measuredEvents.push_back({ tl, h, items[i].second, 0, L"" });
             contentH += h;
             if (i + 1 < items.size()) contentH += itemGap;
         }
@@ -774,6 +798,73 @@ void PopupWindow::computeLayout(float dpiScale) {
         );
 
         L.divider2Y = L.calInfoTopY + calInfoHeight;
+    } else if (m_activeTab == PopupTab::Holidays) {
+        // 2x6 compact month picker grid (RTL: Farvardin at top-right -> Esfand at bottom-left)
+        const float gridLeft = L.cardX + padX;
+        const float gridW = L.cardWidth - padX * 2.0f;
+        const float gapX = 4.0f;
+        const float gapY = 5.0f;
+        const float cellW = (gridW - gapX * 5.0f) / 6.0f;
+        const float cellH = 26.0f;
+        const float gridTop = L.cardY + 54.0f;
+
+        for (int m = 0; m < 12; ++m) {
+            int row = m / 6;
+            int colRtl = m % 6;        // 0 = rightmost (Farvardin/Mehr) .. 5 = leftmost (Shahrivar/Esfand)
+            int colLtr = 5 - colRtl;
+            float rx = gridLeft + colLtr * (cellW + gapX);
+            float ry = gridTop + row * (cellH + gapY);
+            L.monthBtnRects[m] = D2D1::RectF(rx, ry, rx + cellW, ry + cellH);
+        }
+
+        L.divider1Y = gridTop + cellH * 2.0f + gapY + 11.0f;
+        L.bodyTopY = L.divider1Y + 34.0f; // leaves 34 DIP for selected month title + holiday count
+
+        // Measure holidays for the selected month
+        int selMonth = (m_selectedHolidayMonth >= 1 && m_selectedHolidayMonth <= 12) ? m_selectedHolidayMonth : 1;
+        const float badgeCol = 40.0f;
+        const float textMaxW = L.cardWidth - padX * 2.0f - badgeCol;
+
+        float contentH = 0.0f;
+        const float itemGap = 6.0f;
+        for (const auto& ev : m_annual.holidays) {
+            if (ev.jalaliMonth != selMonth) continue;
+            IDWriteTextLayout* tl = nullptr;
+            std::wstring titleFa = Calendar::toPersianDigits(ev.title);
+            if (m_dwriteFactory && m_fmtEvent) {
+                m_dwriteFactory->CreateTextLayout(
+                    titleFa.c_str(),
+                    static_cast<UINT32>(titleFa.size()),
+                    m_fmtEvent,
+                    textMaxW,
+                    200.0f,
+                    &tl
+                );
+            }
+            float th = 19.0f;
+            if (tl) {
+                DWRITE_TEXT_METRICS tm{};
+                if (SUCCEEDED(tl->GetMetrics(&tm))) {
+                    th = std::ceil(tm.height);
+                }
+            }
+            float rowH = std::max(36.0f, th + 14.0f);
+            std::wstring wd = ev.dayTitle;
+            if (wd.empty()) {
+                int64_t jdn = Calendar::jalaliToJdn(ev.jalaliYear, ev.jalaliMonth, ev.jalaliDay);
+                wd = Calendar::getPersianWeekday(static_cast<int>(((jdn + 1) % 7 + 7) % 7));
+            }
+            std::wstring sub = wd + L" " + Calendar::toPersianInt(ev.jalaliDay) + L" " + Calendar::getJalaliMonthName(ev.jalaliMonth);
+            m_measuredEvents.push_back({ tl, rowH, true, ev.jalaliDay, sub });
+            contentH += rowH + itemGap;
+        }
+        if (contentH > itemGap) contentH -= itemGap;
+
+        // Fixed viewport height (196 DIP) so switching between months NEVER jumps any button
+        // and months with up to 4 holidays (Khordad, Mordad, Esfand) fit without scrolling!
+        L.bodyContentHeight = contentH;
+        L.bodyViewHeight = 196.0f;
+        L.divider2Y = L.bodyTopY + L.bodyViewHeight + 10.0f;
     } else {
         // Weather tab: Current weather hero + 8-day forecast (today through next week)
         const float headerHeight = 132.0f;
@@ -957,9 +1048,9 @@ void PopupWindow::renderCalendarBody(ID2D1RenderTarget* rt, bool isDark) {
 
     const TodayCalendarInfo& info = m_data.info;
 
-    // 1. TOP SECTION: Subtle "مناسبت‌ها" heading (top right, aligned with tab switcher) + Events list
+    // 1. TOP SECTION: Subtle "مناسبت‌ها" heading (top right, aligned with 3-tab switcher) + Events list
     if (m_fmtDate && mutedBrush) {
-        const wchar_t* evHdr = (m_data.dayOffset == 0) ? L"مناسبت‌های امروز" : L"مناسبت‌های روز";
+        const wchar_t* evHdr = L"مناسبت‌ها";
         D2D1_RECT_F rcEvHdr = D2D1::RectF(L.tabPillRect.right + 8.0f, L.cardY + 17.0f, cardRight - padX, L.cardY + 43.0f);
         rt->DrawTextW(evHdr, static_cast<UINT32>(wcslen(evHdr)), m_fmtDate, rcEvHdr, mutedBrush);
     }
@@ -1128,6 +1219,194 @@ void PopupWindow::renderCalendarBody(ID2D1RenderTarget* rt, bool isDark) {
     safeRelease(hoverBrush);
     safeRelease(pillBgBrush);
     safeRelease(pillBorderBrush);
+    safeRelease(thumbBrush);
+}
+
+void PopupWindow::renderHolidaysBody(ID2D1RenderTarget* rt, bool isDark) {
+    const ThemePalette pal = getPalette(isDark);
+    const LayoutMetrics& L = m_layout;
+    const float padX = 22.0f;
+    const float cardLeft = L.cardX;
+    const float cardRight = L.cardX + L.cardWidth;
+
+    ID2D1SolidColorBrush* primaryBrush = nullptr;
+    ID2D1SolidColorBrush* secondaryBrush = nullptr;
+    ID2D1SolidColorBrush* mutedBrush = nullptr;
+    ID2D1SolidColorBrush* accentBrush = nullptr;
+    ID2D1SolidColorBrush* holidayBrush = nullptr;
+    ID2D1SolidColorBrush* holidayBgBrush = nullptr;
+    ID2D1SolidColorBrush* hoverBrush = nullptr;
+    ID2D1SolidColorBrush* activeTextBrush = nullptr;
+    ID2D1SolidColorBrush* thumbBrush = nullptr;
+
+    rt->CreateSolidColorBrush(pal.textPrimary, &primaryBrush);
+    rt->CreateSolidColorBrush(pal.textSecondary, &secondaryBrush);
+    rt->CreateSolidColorBrush(pal.textMuted, &mutedBrush);
+    rt->CreateSolidColorBrush(pal.accent, &accentBrush);
+    rt->CreateSolidColorBrush(pal.holiday, &holidayBrush);
+    rt->CreateSolidColorBrush(
+        isDark ? rgb(232, 113, 102, 0.16f) : rgb(196, 69, 58, 0.11f),
+        &holidayBgBrush
+    );
+    rt->CreateSolidColorBrush(pal.btnHoverBg, &hoverBrush);
+    rt->CreateSolidColorBrush(
+        isDark ? rgb(26, 24, 21) : rgb(255, 253, 249),
+        &activeTextBrush
+    );
+    rt->CreateSolidColorBrush(pal.scrollThumb, &thumbBrush);
+
+    // Top-right title: "تعطیلات ۱۴۰۵"
+    int displayYear = (m_annual.jalaliYear > 0) ? m_annual.jalaliYear : Calendar::getLocalToday().jalali.year;
+    std::wstring yrTitle = L"تعطیلات " + Calendar::toPersianInt(displayYear);
+    if (m_fmtDate && primaryBrush) {
+        D2D1_RECT_F rcTitle = D2D1::RectF(L.tabPillRect.right + 8.0f, L.cardY + 17.0f, cardRight - padX, L.cardY + 43.0f);
+        rt->DrawTextW(yrTitle.c_str(), static_cast<UINT32>(yrTitle.size()), m_fmtDate, rcTitle, primaryBrush);
+    }
+
+    // Count holidays per month for indicator dots
+    int monthCounts[12]{};
+    for (const auto& ev : m_annual.holidays) {
+        if (ev.jalaliMonth >= 1 && ev.jalaliMonth <= 12) {
+            monthCounts[ev.jalaliMonth - 1]++;
+        }
+    }
+
+    int selMonth = (m_selectedHolidayMonth >= 1 && m_selectedHolidayMonth <= 12) ? m_selectedHolidayMonth : 1;
+
+    // 2x6 Persian month selector pills
+    for (int m = 0; m < 12; ++m) {
+        const D2D1_RECT_F& rc = L.monthBtnRects[m];
+        bool isSelected = (m + 1 == selMonth);
+        bool isHover = (m_hovered == HitTarget::HolidayMonth && m_hoveredMonthIdx == m);
+
+        if (isSelected && accentBrush) {
+            rt->FillRoundedRectangle(D2D1::RoundedRect(rc, 7.0f, 7.0f), accentBrush);
+        } else if (isHover && hoverBrush) {
+            rt->FillRoundedRectangle(D2D1::RoundedRect(rc, 7.0f, 7.0f), hoverBrush);
+        }
+
+        std::wstring mName = Calendar::getJalaliMonthName(m + 1);
+        ID2D1Brush* txtBrush = isSelected ? activeTextBrush
+            : (monthCounts[m] > 0 ? primaryBrush : mutedBrush);
+        if (m_fmtTab && txtBrush) {
+            rt->DrawTextW(mName.c_str(), static_cast<UINT32>(mName.size()), m_fmtTab, rc, txtBrush);
+        }
+
+        // Subtle crimson dot in top-left of unselected months that contain official holidays
+        if (!isSelected && monthCounts[m] > 0 && holidayBrush) {
+            rt->FillEllipse(
+                D2D1::Ellipse(D2D1::Point2F(rc.left + 5.0f, rc.top + 5.0f), 2.1f, 2.1f),
+                holidayBrush
+            );
+        }
+    }
+
+    // Selected month header + holiday count strip
+    std::wstring selHeader = Calendar::getJalaliMonthName(selMonth) + L" " + Calendar::toPersianInt(displayYear);
+    if (m_fmtSmallBold && primaryBrush) {
+        D2D1_RECT_F rcMH = D2D1::RectF(cardLeft + padX + 110.0f, L.divider1Y + 7.0f, cardRight - padX, L.divider1Y + 29.0f);
+        rt->DrawTextW(selHeader.c_str(), static_cast<UINT32>(selHeader.size()), m_fmtSmallBold, rcMH, primaryBrush);
+    }
+
+    int countInMonth = monthCounts[selMonth - 1];
+    std::wstring countStr;
+    if (!m_annual.valid) {
+        countStr = (m_annual.syncState == SyncState::Syncing) ? L"در حال دریافت..." : L"آفلاین";
+    } else if (countInMonth > 0) {
+        countStr = Calendar::toPersianInt(countInMonth) + L" تعطیلی رسمی";
+    } else {
+        countStr = L"بدون تعطیلی رسمی";
+    }
+    if (m_fmtSmall && (countInMonth > 0 ? holidayBrush : mutedBrush)) {
+        // Left-aligned count badge
+        D2D1_RECT_F rcCnt = D2D1::RectF(cardLeft + padX, L.divider1Y + 7.0f, cardLeft + padX + 120.0f, L.divider1Y + 29.0f);
+        m_fmtSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+        rt->DrawTextW(countStr.c_str(), static_cast<UINT32>(countStr.size()), m_fmtSmall, rcCnt, countInMonth > 0 ? holidayBrush : mutedBrush);
+        m_fmtSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+    }
+
+    // Scrollable Holidays list viewport
+    D2D1_RECT_F clipRc = D2D1::RectF(
+        cardLeft + 12.0f,
+        L.bodyTopY - 2.0f,
+        cardRight - 12.0f,
+        L.bodyTopY + L.bodyViewHeight + 2.0f
+    );
+    rt->PushAxisAlignedClip(clipRc, D2D1_ANTIALIAS_MODE_ALIASED);
+
+    if (!m_annual.valid) {
+        std::wstring msg = (m_annual.syncState == SyncState::Syncing)
+            ? L"در حال دریافت تعطیلات سالیانه از time.ir..."
+            : L"تعطیلات سالیانه در دسترس نیست (اتصال اینترنت بررسی شود).";
+        if (m_fmtSmallCenter && mutedBrush) {
+            D2D1_RECT_F rcMsg = D2D1::RectF(cardLeft + padX, L.bodyTopY, cardRight - padX, L.bodyTopY + L.bodyViewHeight);
+            rt->DrawTextW(msg.c_str(), static_cast<UINT32>(msg.size()), m_fmtSmallCenter, rcMsg, mutedBrush);
+        }
+    } else if (m_measuredEvents.empty()) {
+        std::wstring msg = L"در ماه " + Calendar::getJalaliMonthName(selMonth) + L" تعطیلی رسمی (به‌جز جمعه‌ها) ثبت نشده است.";
+        if (m_fmtSmallCenter && mutedBrush) {
+            D2D1_RECT_F rcMsg = D2D1::RectF(cardLeft + padX, L.bodyTopY, cardRight - padX, L.bodyTopY + L.bodyViewHeight);
+            rt->DrawTextW(msg.c_str(), static_cast<UINT32>(msg.size()), m_fmtSmallCenter, rcMsg, mutedBrush);
+        }
+    } else {
+        float curY = L.bodyTopY - m_scrollY;
+        const float badgeSize = 30.0f;
+        const float badgeLeft = cardRight - padX - badgeSize;
+        const float textX = cardLeft + padX;
+
+        for (size_t i = 0; i < m_measuredEvents.size(); ++i) {
+            const auto& me = m_measuredEvents[i];
+            if (curY + me.height >= L.bodyTopY - 6.0f && curY <= L.bodyTopY + L.bodyViewHeight + 6.0f) {
+                // Day number rounded crimson-tinted badge on the right
+                D2D1_RECT_F badgeRc = D2D1::RectF(badgeLeft, curY + 3.0f, badgeLeft + badgeSize, curY + 3.0f + badgeSize);
+                if (holidayBgBrush) {
+                    rt->FillRoundedRectangle(D2D1::RoundedRect(badgeRc, 8.0f, 8.0f), holidayBgBrush);
+                }
+                std::wstring dayStr = Calendar::toPersianInt(me.dayNum);
+                if (m_fmtDate && holidayBrush) {
+                    m_fmtDate->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                    rt->DrawTextW(dayStr.c_str(), static_cast<UINT32>(dayStr.size()), m_fmtDate, badgeRc, holidayBrush);
+                    m_fmtDate->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                }
+
+                // Holiday title (RTL wrapped)
+                if (me.layout && primaryBrush) {
+                    rt->DrawTextLayout(D2D1::Point2F(textX, curY + 1.0f), me.layout, primaryBrush);
+                }
+
+                // Weekday + date subtitle below title
+                if (m_fmtSmall && mutedBrush && !me.subtitle.empty()) {
+                    D2D1_RECT_F subRc = D2D1::RectF(textX, curY + me.height - 15.0f, badgeLeft - 10.0f, curY + me.height);
+                    rt->DrawTextW(me.subtitle.c_str(), static_cast<UINT32>(me.subtitle.size()), m_fmtSmall, subRc, mutedBrush);
+                }
+            }
+            curY += me.height + 6.0f;
+        }
+    }
+
+    rt->PopAxisAlignedClip();
+
+    if (L.bodyContentHeight > L.bodyViewHeight + 1.0f && thumbBrush) {
+        float trackX = cardLeft + 9.0f;
+        float trackTop = L.bodyTopY + 2.0f;
+        float trackH = L.bodyViewHeight - 4.0f;
+        float thumbH = std::max(24.0f, trackH * (L.bodyViewHeight / L.bodyContentHeight));
+        float maxScroll = L.bodyContentHeight - L.bodyViewHeight;
+        float thumbTop = trackTop + (trackH - thumbH) * (m_scrollY / maxScroll);
+        rt->FillRoundedRectangle(
+            D2D1::RoundedRect(D2D1::RectF(trackX, thumbTop, trackX + 3.5f, thumbTop + thumbH), 1.8f, 1.8f),
+            thumbBrush
+        );
+    }
+
+    safeRelease(primaryBrush);
+    safeRelease(secondaryBrush);
+    safeRelease(mutedBrush);
+    safeRelease(accentBrush);
+    safeRelease(holidayBrush);
+    safeRelease(holidayBgBrush);
+    safeRelease(hoverBrush);
+    safeRelease(activeTextBrush);
     safeRelease(thumbBrush);
 }
 
@@ -1375,11 +1654,12 @@ void PopupWindow::renderCard(ID2D1RenderTarget* rt, float dpiScale) {
     const float cardLeft = L.cardX;
     const float cardRight = L.cardX + L.cardWidth;
 
-    // 3. Top-left Segmented Switcher Pill: [ تقویم | آب‌وهوا ]
+    // 3. Top-left 3-Tab Segmented Switcher Pill: [ آب‌وهوا | تعطیلات | تقویم ]
     if (tabTrackBrush) {
         rt->FillRoundedRectangle(D2D1::RoundedRect(L.tabPillRect, 8.5f, 8.5f), tabTrackBrush);
     }
-    D2D1_RECT_F activeTabRc = (m_activeTab == PopupTab::Calendar) ? L.tabCalRect : L.tabWeatherRect;
+    D2D1_RECT_F activeTabRc = (m_activeTab == PopupTab::Calendar) ? L.tabCalRect
+        : (m_activeTab == PopupTab::Holidays ? L.tabHolidaysRect : L.tabWeatherRect);
     D2D1_RECT_F insetActive = D2D1::RectF(activeTabRc.left + 2.0f, activeTabRc.top + 2.0f, activeTabRc.right - 2.0f, activeTabRc.bottom - 2.0f);
     if (tabActiveBrush) {
         rt->FillRoundedRectangle(D2D1::RoundedRect(insetActive, 7.0f, 7.0f), tabActiveBrush);
@@ -1390,10 +1670,15 @@ void PopupWindow::renderCard(ID2D1RenderTarget* rt, float dpiScale) {
     if (m_fmtTab) {
         ID2D1Brush* calBrush = (m_activeTab == PopupTab::Calendar) ? accentBrush
             : (m_hovered == HitTarget::TabCalendar ? secondaryBrush : mutedBrush);
+        ID2D1Brush* holBrush = (m_activeTab == PopupTab::Holidays) ? accentBrush
+            : (m_hovered == HitTarget::TabHolidays ? secondaryBrush : mutedBrush);
         ID2D1Brush* weaBrush = (m_activeTab == PopupTab::Weather) ? accentBrush
             : (m_hovered == HitTarget::TabWeather ? secondaryBrush : mutedBrush);
         if (calBrush) {
             rt->DrawTextW(L"تقویم", 5, m_fmtTab, L.tabCalRect, calBrush);
+        }
+        if (holBrush) {
+            rt->DrawTextW(L"تعطیلات", 7, m_fmtTab, L.tabHolidaysRect, holBrush);
         }
         if (weaBrush) {
             rt->DrawTextW(L"آب‌وهوا", 7, m_fmtTab, L.tabWeatherRect, weaBrush);
@@ -1409,9 +1694,11 @@ void PopupWindow::renderCard(ID2D1RenderTarget* rt, float dpiScale) {
         );
     }
 
-    // 5. Render Active View (Calendar or Weather)
+    // 5. Render Active View (Calendar, Holidays, or Weather)
     if (m_activeTab == PopupTab::Calendar) {
         renderCalendarBody(rt, m_isDark);
+    } else if (m_activeTab == PopupTab::Holidays) {
+        renderHolidaysBody(rt, m_isDark);
     } else {
         renderWeatherBody(rt, m_isDark);
     }
@@ -1476,7 +1763,9 @@ void PopupWindow::renderCard(ID2D1RenderTarget* rt, float dpiScale) {
     {
         float cx = (L.refreshBtnRect.left + L.refreshBtnRect.right) * 0.5f;
         float cy = (L.refreshBtnRect.top + L.refreshBtnRect.bottom) * 0.5f;
-        bool syncing = (m_data.syncState == SyncState::Syncing || m_weather.syncState == SyncState::Syncing);
+        bool syncing = (m_data.syncState == SyncState::Syncing ||
+                        m_annual.syncState == SyncState::Syncing ||
+                        m_weather.syncState == SyncState::Syncing);
         ID2D1Brush* refBrush = (m_hovered == HitTarget::RefreshButton || syncing) ? accentBrush : mutedBrush;
         if (refBrush) {
             drawRefreshIcon(rt, refBrush, cx, cy, 5.5f);
@@ -1607,14 +1896,24 @@ bool PopupWindow::isCursorInside(POINT screenPt) const {
     return PtInRect(&r, screenPt) != FALSE;
 }
 
-PopupWindow::HitTarget PopupWindow::hitTest(float dipX, float dipY) const {
-    if (pointInRectF(dipX, dipY, m_layout.tabCalRect))     return HitTarget::TabCalendar;
-    if (pointInRectF(dipX, dipY, m_layout.tabWeatherRect)) return HitTarget::TabWeather;
+PopupWindow::HitTarget PopupWindow::hitTest(float dipX, float dipY, int& outMonthIdx) const {
+    outMonthIdx = -1;
+    if (pointInRectF(dipX, dipY, m_layout.tabCalRect))      return HitTarget::TabCalendar;
+    if (pointInRectF(dipX, dipY, m_layout.tabHolidaysRect)) return HitTarget::TabHolidays;
+    if (pointInRectF(dipX, dipY, m_layout.tabWeatherRect))  return HitTarget::TabWeather;
     if (m_activeTab == PopupTab::Calendar) {
         if (pointInRectF(dipX, dipY, m_layout.prevDayBtnRect)) return HitTarget::PrevDayButton;
         if (pointInRectF(dipX, dipY, m_layout.nextDayBtnRect)) return HitTarget::NextDayButton;
         if (m_data.dayOffset != 0 && pointInRectF(dipX, dipY, m_layout.todayBtnRect)) {
             return HitTarget::TodayButton;
+        }
+    }
+    if (m_activeTab == PopupTab::Holidays) {
+        for (int m = 0; m < 12; ++m) {
+            if (pointInRectF(dipX, dipY, m_layout.monthBtnRects[m])) {
+                outMonthIdx = m;
+                return HitTarget::HolidayMonth;
+            }
         }
     }
     if (m_activeTab == PopupTab::Weather && pointInRectF(dipX, dipY, m_layout.cityBtnRect)) {
@@ -1657,9 +1956,11 @@ LRESULT PopupWindow::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_MOUSEMOVE: {
             float dipX = GET_X_LPARAM(lParam) / m_dpiScale;
             float dipY = GET_Y_LPARAM(lParam) / m_dpiScale;
-            HitTarget hit = hitTest(dipX, dipY);
-            if (hit != m_hovered) {
+            int monthIdx = -1;
+            HitTarget hit = hitTest(dipX, dipY, monthIdx);
+            if (hit != m_hovered || monthIdx != m_hoveredMonthIdx) {
                 m_hovered = hit;
+                m_hoveredMonthIdx = monthIdx;
                 redrawAndPresent(static_cast<BYTE>(std::clamp(m_alpha, 0.0f, 1.0f) * 255.0f));
             }
             TRACKMOUSEEVENT tme{ sizeof(tme), TME_LEAVE, m_hwnd, 0 };
@@ -1668,8 +1969,9 @@ LRESULT PopupWindow::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         }
 
         case WM_MOUSELEAVE:
-            if (m_hovered != HitTarget::None) {
+            if (m_hovered != HitTarget::None || m_hoveredMonthIdx != -1) {
                 m_hovered = HitTarget::None;
+                m_hoveredMonthIdx = -1;
                 redrawAndPresent(static_cast<BYTE>(std::clamp(m_alpha, 0.0f, 1.0f) * 255.0f));
             }
             return 0;
@@ -1684,13 +1986,19 @@ LRESULT PopupWindow::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_LBUTTONUP: {
             float dipX = GET_X_LPARAM(lParam) / m_dpiScale;
             float dipY = GET_Y_LPARAM(lParam) / m_dpiScale;
-            HitTarget hit = hitTest(dipX, dipY);
+            int monthIdx = -1;
+            HitTarget hit = hitTest(dipX, dipY, monthIdx);
             if (hit == HitTarget::TabCalendar) {
                 setActiveTab(PopupTab::Calendar);
                 if (m_onTabChanged) m_onTabChanged(PopupTab::Calendar);
+            } else if (hit == HitTarget::TabHolidays) {
+                setActiveTab(PopupTab::Holidays);
+                if (m_onTabChanged) m_onTabChanged(PopupTab::Holidays);
             } else if (hit == HitTarget::TabWeather) {
                 setActiveTab(PopupTab::Weather);
                 if (m_onTabChanged) m_onTabChanged(PopupTab::Weather);
+            } else if (hit == HitTarget::HolidayMonth && monthIdx >= 0 && monthIdx < 12) {
+                setSelectedHolidayMonth(monthIdx + 1);
             } else if (hit == HitTarget::PrevDayButton && m_onDayNavigate) {
                 m_onDayNavigate(-1);
             } else if (hit == HitTarget::NextDayButton && m_onDayNavigate) {
